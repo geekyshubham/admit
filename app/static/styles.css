@@ -232,7 +232,7 @@ main { padding-block: 56px 96px; }
 .blank .button { margin-top: 20px; }
 .empty { max-width: 640px; padding-block: 40px; }
 
-dialog { width: min(100% - 40px, 460px); padding: 28px; border: 0; border-radius: 14px; color: var(--ink); box-shadow: 0 24px 64px rgb(15 52 96 / 0.24); }
+dialog { width: min(100% - 40px, 460px); padding: 28px; border: 0; border-radius: 14px; color: var(--ink); box-shadow: 0 16px 40px rgb(0 0 0 / 0.2); }
 dialog::backdrop { background: rgb(15 32 60 / 0.5); }
 dialog p { margin-top: 10px; color: var(--muted); }
 
