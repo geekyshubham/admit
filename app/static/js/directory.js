@@ -117,7 +117,7 @@ export function DirectoryPage({ params }) {
               <td><span class="strong">${hospital.name}</span><span class="sub">${hospital.address}</span></td>
               <td class="col-phone">${hospital.phone || html`<span class="none">None</span>`}</td>
               <td class="col-batch">${hospital.creation_batch_id ? html`<a href="#/directory?batch=${hospital.creation_batch_id}" title=${hospital.creation_batch_id}><code>${hospital.creation_batch_id.slice(0, 8)}</code></a>` : html`<span class="none">None</span>`}</td>
-              <td><${Badge} tone=${hospital.active ? "ok" : "quiet"}>${hospital.active ? "Active" : "Inactive"}<//></td>
+              <td><${Badge} tone=${hospital.active ? "ok" : "quiet"} icon=${hospital.active ? "active" : "inactive"}>${hospital.active ? "Active" : "Inactive"}<//></td>
             </tr>`,
           )}
         </tbody>
@@ -125,9 +125,10 @@ export function DirectoryPage({ params }) {
       <${Pager} page=${result.page} pages=${result.pages} total=${result.total} size=${size} onPage=${goTo} onSize=${(value) => change({ size: value })} />`}
     ${result?.total === 0 &&
     html`<div class="blank">
+      <${Icon} name=${filtered ? "search" : "hospital"} />
       <h2>${filtered ? "No hospitals match" : "The directory is empty"}</h2>
       <p>${filtered ? "Try a different search or status." : "Hospitals appear here after an import."}</p>
-      ${!filtered && html`<a class="button button-primary" href="#/">Import hospitals</a>`}
+      ${!filtered && html`<a class="button button-primary" href="#/"><${Icon} name="upload" /> Import hospitals</a>`}
     </div>`}
   `;
 }
@@ -150,7 +151,7 @@ function Pager({ page, pages, total, size, onPage, onSize }) {
   if (total <= SIZES[0]) return null;
   const step = (label, target) => {
     const blocked = target < 1 || target > pages;
-    return html`<button type="button" class="button" aria-disabled=${blocked ? "true" : null} onClick=${() => blocked || onPage(target)}>${label}</button>`;
+    return html`<button type="button" class="button" aria-disabled=${blocked ? "true" : null} onClick=${() => blocked || onPage(target)}>${label === "Previous" && html`<${Icon} name="previous" />`}${label}${label === "Next" && html`<${Icon} name="next" />`}</button>`;
   };
   return html`
     <div class="pager">

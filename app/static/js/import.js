@@ -8,9 +8,9 @@ import { Badge, Banner, Dial, Icon, PageTitle, Stage, asset, formatWhen, plural 
 const MAX_BYTES = 256 * 1024;
 const EXAMPLE_ROWS = `\nGeneral Hospital,"123 Main St",555-1234\nHarbour Clinic,"9 Pier St",`;
 const RECENT_LABELS = {
-  completed: ["Active", "ok"],
-  failed: ["Not finished", "bad"],
-  discarded: ["Discarded", "quiet"],
+  completed: ["Active", "ok", "active"],
+  failed: ["Not finished", "bad", "alert"],
+  discarded: ["Discarded", "quiet", "trash"],
 };
 
 let nextKey = 1;
@@ -99,6 +99,7 @@ function Upload({ sample, onReady, onTour }) {
       <${Stage}
         tone=${dragging ? "over" : ""}
         dial=${html`<${Dial} mode=${busy ? "busy" : dragging ? "open" : "enter"}>
+          <${Icon} name=${busy ? "scan" : "upload"} />
           <strong class="dial-word">${busy ? "Checking" : dragging ? "Let go" : "Drop CSV"}</strong>
           <span class="dial-note">20 rows max</span>
         <//>`}
@@ -118,8 +119,8 @@ function Upload({ sample, onReady, onTour }) {
               event.target.value = "";
             }}
           />
-          <label for="file" class="button button-primary"><${Icon} name="file" /> Choose a file</label>
-          <button type="button" class="button" disabled=${busy} onClick=${useSample}>Use sample data</button>
+          <label for="file" class="button button-primary"><${Icon} name="upload" /> Choose a file</label>
+          <button type="button" class="button" disabled=${busy} onClick=${useSample}><${Icon} name="sample" /> Use sample data</button>
           <button type="button" class="button button-quiet" id="tour-start" disabled=${busy} onClick=${onTour}><${Icon} name="play" /> How it works</button>
         </div>
       <//>
@@ -134,14 +135,14 @@ function Upload({ sample, onReady, onTour }) {
       <div>
         <h2 id="format-title">File format</h2>
         <p class="section-note">One hospital per line, with a header. Every problem is shown before anything is created.</p>
-        <a class="text-link" href=${asset("template.csv")} download="hospitals-template.csv">Download the template</a>
+        <a class="text-link" href=${asset("template.csv")} download="hospitals-template.csv"><${Icon} name="download" /> Download the template</a>
         <pre class="code" tabindex="0" aria-label="Example CSV"><code><b>name,address,phone</b>${EXAMPLE_ROWS}</code></pre>
       </div>
       <dl class="rules">
-        <div><dt><code>name</code></dt><dd>Required, up to 200 characters</dd></div>
-        <div><dt><code>address</code></dt><dd>Required, up to 300 characters. Put it in quotes if it has commas</dd></div>
-        <div><dt><code>phone</code></dt><dd>Optional, 3 to 20 digits. An extension such as x12 is fine</dd></div>
-        <div><dt><code>file</code></dt><dd>Up to 20 hospitals and 256 KB, saved as UTF-8</dd></div>
+        <div><dt><${Icon} name="hospital" /><code>name</code></dt><dd>Required, up to 200 characters</dd></div>
+        <div><dt><${Icon} name="address" /><code>address</code></dt><dd>Required, up to 300 characters. Put it in quotes if it has commas</dd></div>
+        <div><dt><${Icon} name="phone" /><code>phone</code></dt><dd>Optional, 3 to 20 digits. An extension such as x12 is fine</dd></div>
+        <div><dt><${Icon} name="file" /><code>file</code></dt><dd>Up to 20 hospitals and 256 KB, saved as UTF-8</dd></div>
       </dl>
     </section>
 
@@ -150,13 +151,13 @@ function Upload({ sample, onReady, onTour }) {
       <h2 id="recent-title">Recent imports</h2>
       <ul class="sheet recent-list">
         ${recent.map((entry) => {
-          const [label, tone] = RECENT_LABELS[entry.status] ?? ["In progress", "busy"];
+          const [label, tone, icon] = RECENT_LABELS[entry.status] ?? ["In progress", "busy", "clock"];
           return html`<li key=${entry.id}>
             <a href="#/batches/${entry.id}">
-              <span class="recent-name">${entry.filename ?? "Untitled file"}</span>
+              <span class="recent-name"><${Icon} name="file" /> ${entry.filename ?? "Untitled file"}</span>
               <span class="recent-meta">${plural(entry.total, "hospital")}</span>
               <time class="recent-meta" datetime=${entry.at}>${formatWhen(entry.at)}</time>
-              <${Badge} tone=${tone}>${label}<//>
+              <${Badge} tone=${tone} icon=${icon}>${label}<//>
             </a>
           </li>`;
         })}

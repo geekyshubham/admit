@@ -2,15 +2,15 @@ import { html, useEffect, useMemo, useState } from "../vendor/htm-preact-3.1.1.j
 import { Banner, CopyButton, Icon, PageTitle, Segments, Select, asset } from "./ui.js";
 
 const LANGUAGES = [
-  ["curl", "cURL"],
-  ["python", "Python"],
-  ["javascript", "JavaScript"],
+  ["curl", "cURL", "curl"],
+  ["python", "Python", "python"],
+  ["javascript", "JavaScript", "javascript"],
 ];
 const GUIDES = [
-  ["quick-start", "Quick start"],
-  ["csv-rules", "CSV rules"],
-  ["limits", "Limits"],
-  ["errors", "Errors"],
+  ["quick-start", "Quick start", "start"],
+  ["csv-rules", "CSV rules", "file"],
+  ["limits", "Limits", "limits"],
+  ["errors", "Errors", "alert"],
 ];
 const SHOWN_HEADERS = ["x-request-id", "ratelimit-remaining", "retry-after", "location"];
 const EXAMPLE_ID = "72d3489a-b092-469e-83e4-578146b7eba6";
@@ -83,12 +83,12 @@ export function ApiPage({ section }) {
     target?.scrollIntoView();
     target?.querySelector("h2, h3")?.focus({ preventScroll: true });
   };
-  const link = (id, label, method) => html`<li key=${id}>
+  const link = (id, label, method, icon) => html`<li key=${id}>
     <a href="#/api/${id}" aria-current=${active === id ? "true" : null} onClick=${(event) => {
       event.preventDefault();
       show(id);
     }}>
-      <span>${label}</span>${method && html`<${Method} name=${method} />`}
+      <span>${icon && html`<${Icon} name=${icon} />`}${label}</span>${method && html`<${Method} name=${method} />`}
     </a>
   </li>`;
 
@@ -109,7 +109,7 @@ export function ApiPage({ section }) {
       <nav class="docs-nav" aria-label="API reference">
         <h2>Guide</h2>
         <ul>
-          ${GUIDES.map(([id, label]) => link(id, label))}
+          ${GUIDES.map(([id, label, icon]) => link(id, label, null, icon))}
         </ul>
         ${reference.groups.map(
           (group) => html`<h2>${group.name}</h2>
@@ -124,7 +124,7 @@ export function ApiPage({ section }) {
         <div class="page-head">
           <${PageTitle} title="API reference" />
           <p class="lede">${spec.info.description}</p>
-          <p class="docs-links"><a class="text-link" href="/openapi.json" download="admit-openapi.json">Download the OpenAPI file</a></p>
+          <p class="docs-links"><a class="text-link" href="/openapi.json" download="admit-openapi.json"><${Icon} name="download" /> Download the OpenAPI file</a></p>
         </div>
         <${QuickStart} language=${language} onLanguage=${setLanguage} />
         <${CsvRules} rules=${spec["x-csv-rules"]} />
@@ -248,7 +248,7 @@ function Operation({ operation, spec, language, onLanguage }) {
           <summary>Response fields<${Icon} name="chevron" /></summary>
           <${FieldList} rows=${describeSchema(body, spec)} />
         </details>`}
-        <button type="button" class="button" aria-expanded=${trying} onClick=${() => setTrying(!trying)}>${trying ? "Close" : "Try it"}</button>
+        <button type="button" class="button" aria-expanded=${trying} onClick=${() => setTrying(!trying)}><${Icon} name=${trying ? "close" : "play"} /> ${trying ? "Close" : "Try it"}</button>
       </div>
       <div class="doc-code">
         <${LanguagePicker} name=${operation.id} language=${language} onLanguage=${onLanguage} />

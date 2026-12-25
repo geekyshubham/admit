@@ -121,6 +121,13 @@ def test_template_can_be_downloaded_and_imported(page: Page, tmp_path: Path) -> 
     expect(page.get_by_text("Everything checks out.")).to_be_visible()
 
 
+def test_source_code_is_linked(page: Page) -> None:
+    link = page.get_by_role("banner").get_by_role("link", name="Source code on GitHub")
+    expect(link).to_have_attribute("href", "https://github.com/geekyshubham/admit")
+    expect(link).to_have_attribute("rel", "noopener noreferrer")
+    expect(page.get_by_role("contentinfo").get_by_role("link", name="Source code")).to_be_visible()
+
+
 def test_theme_follows_the_system_until_changed(page: Page) -> None:
     root = page.locator("html")
     page.emulate_media(color_scheme="dark")

@@ -1,3 +1,5 @@
+<img src="app/static/favicon.svg" alt="" width="64" height="64">
+
 # Admit
 
 [![CI](https://github.com/geekyshubham/admit/actions/workflows/ci.yml/badge.svg)](https://github.com/geekyshubham/admit/actions/workflows/ci.yml)
@@ -295,7 +297,7 @@ uv run pytest -m e2e
 ```
 
 - **99 unit and API tests** cover 98% of the backend. They run against [a fake directory](tests/fake_directory.py) that copies the live API's observed behaviour and can inject lost replies, outages, late duplicates and data loss.
-- **12 browser journeys**, each on desktop and mobile, cover importing, fixing, resuming, discarding, paging, themes, the explainer and the API reference.
+- **13 browser journeys**, each on desktop and mobile, cover importing, fixing, resuming, discarding, paging, themes, the explainer and the API reference.
 
 CI also runs Ruff, mypy in strict mode, `pip-audit` and a Docker build on every push.
 
@@ -318,3 +320,7 @@ CI also runs Ruff, mypy in strict mode, `pip-audit` and a Docker build on every 
 
 - **One process only.** Batches and rate-limit counters live in memory, as the brief allows. A restart forgets them, so an unfinished batch can't be resumed afterwards. To run several instances, move `BatchStore` and `TokenBucketLimiter` to Redis and the tasks to a queue.
 - **No sign-in.** Anyone with a batch ID can view, resume or discard that batch while it is kept. IDs are random UUIDs and are never listed by the batch endpoints, but the directory itself is public and shows them.
+
+## Credits
+
+Icons are from [Lucide](https://lucide.dev) (ISC), brand logos from [Simple Icons](https://simpleicons.org) (CC0), and the typeface is [Figtree](https://github.com/erikdkennedy/figtree) (OFL). Logos belong to their owners.

@@ -91,15 +91,15 @@ function DropScene(ms) {
       tone=${mode === "open" ? "over" : ""}
       dial=${html`<${Dial} mode=${mode} states=${states}>
         ${word
-          ? html`<strong class="dial-word">${word}</strong><span class="dial-note">20 rows max</span>`
+          ? html`<${Icon} name=${mode === "busy" ? "scan" : "upload"} /><strong class="dial-word">${word}</strong><span class="dial-note">20 rows max</span>`
           : html`<strong class="dial-number"><span key=${read} class="roll">${read}</span></strong><span class="dial-note">of 20 max</span>`}
       <//>`}
     >
       <h1>Import hospitals</h1>
       <p class="lede">Upload a CSV, check it, then create every hospital in one batch. They go live together or not at all.</p>
       <div class="actions">
-        <span class="button button-primary"><${Icon} name="file" /> Choose a file</span>
-        <span class="button">Use sample data</span>
+        <span class="button button-primary"><${Icon} name="upload" /> Choose a file</span>
+        <span class="button"><${Icon} name="sample" /> Use sample data</span>
       </div>
     <//>
   `;

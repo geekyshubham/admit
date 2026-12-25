@@ -6,14 +6,21 @@ import { DirectoryPage } from "./directory.js";
 import { ImportPage } from "./import.js";
 import { switchTheme, transition } from "./motion.js";
 import { Tour, tourSeen } from "./tour.js";
-import { Icon, Mark } from "./ui.js";
+import { External, Icon, Logo, Mark, REPOSITORY } from "./ui.js";
 
 const STATUS_TEXT = {
-  up: "Directory online",
-  waking: "Directory waking up",
-  down: "Directory not responding",
-  unknown: "Checking directory",
+  up: "online",
+  waking: "waking up",
+  down: "not responding",
+  unknown: "checking",
 };
+const BUILT_WITH = [
+  ["python", "Python"],
+  ["fastapi", "FastAPI"],
+  ["preact", "Preact"],
+  ["docker", "Docker"],
+  ["render", "Render"],
+];
 
 let visit = 0;
 
@@ -68,7 +75,7 @@ function DirectoryIndicator() {
     check();
     return () => clearTimeout(timer);
   }, []);
-  return html`<p class="indicator indicator-${status}" role="status">${STATUS_TEXT[status]}</p>`;
+  return html`<p class="indicator indicator-${status}" role="status"><span class="indicator-name">Directory </span><span class="indicator-state">${STATUS_TEXT[status]}</span></p>`;
 }
 
 function ThemeButton() {
@@ -84,6 +91,28 @@ function ThemeButton() {
     <${Icon} name=${theme === "dark" ? "sun" : "moon"} />
   </button>`;
 }
+
+const Footer = ({ inert }) => html`
+  <footer class="footer" inert=${inert}>
+    <div class="wrap footer-inner">
+      <div class="footer-about">
+        <span class="brand"><${Mark} /><span>Admit</span></span>
+        <p>Bulk CSV import for the Hospital Directory API.</p>
+      </div>
+      <nav aria-label="Resources">
+        <${External} href=${REPOSITORY}><${Logo} name="github" /> Source code<//>
+        <a href="#/api"><${Icon} name="code" /> API reference</a>
+        <${External} href="https://hospital-directory.onrender.com/docs"><${Icon} name="external" /> Hospital Directory<//>
+      </nav>
+      <div class="footer-built">
+        <p id="built-with">Built with</p>
+        <ul aria-labelledby="built-with">
+          ${BUILT_WITH.map(([logo, name]) => html`<li key=${logo}><${Logo} name=${logo} /> ${name}</li>`)}
+        </ul>
+      </div>
+    </div>
+  </footer>
+`;
 
 function useFirstVisit(start) {
   useEffect(() => {
@@ -123,12 +152,15 @@ function App() {
       <div class="wrap top-inner">
         <a class="brand" href="#/" aria-label="Admit home"><${Mark} /><span>Admit</span></a>
         <nav aria-label="Main">
-          <a href="#/" aria-current=${current("import") ?? (route.page === "batch" ? "true" : null)}>Import</a>
-          <a href="#/directory" aria-current=${current("directory")}>Directory</a>
-          <a href="#/api" aria-current=${current("api")}>API</a>
+          <a href="#/" aria-current=${current("import") ?? (route.page === "batch" ? "true" : null)}><${Icon} name="upload" /> Import</a>
+          <a href="#/directory" aria-current=${current("directory")}><${Icon} name="hospital" /> Directory</a>
+          <a href="#/api" aria-current=${current("api")}><${Icon} name="code" /> API</a>
         </nav>
         <${DirectoryIndicator} />
-        <${ThemeButton} />
+        <div class="top-tools">
+          <${External} href=${REPOSITORY} class="icon-button" title="Source code on GitHub"><${Logo} name="github" /><span class="visually-hidden">Source code on GitHub</span><//>
+          <${ThemeButton} />
+        </div>
       </div>
     </header>
     ${touring && html`<${Tour} onEnd=${endTour} />`}
@@ -138,6 +170,7 @@ function App() {
       ${route.page === "directory" && html`<${DirectoryPage} key=${visit} params=${route.params} />`}
       ${route.page === "api" && html`<${ApiPage} section=${route.section} />`}
     </main>
+    <${Footer} inert=${touring} />
   `;
 }
 

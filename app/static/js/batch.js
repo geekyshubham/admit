@@ -4,19 +4,19 @@ import { remember } from "./history.js";
 import { Badge, Banner, CopyButton, Dial, Dialog, Icon, PageTitle, Stage, plural } from "./ui.js";
 
 const STEPS = [
-  ["connecting", "Connect"],
-  ["creating", "Create"],
-  ["verifying", "Verify"],
-  ["activating", "Activate"],
+  ["connecting", "Connect", "connect"],
+  ["creating", "Create", "hospital"],
+  ["verifying", "Verify", "verify"],
+  ["activating", "Activate", "activate"],
 ];
 
 const ROW_STATUS = {
-  pending: ["Waiting", "quiet"],
-  creating: ["Creating", "busy"],
-  unconfirmed: ["Checking", "warn"],
-  created: ["Created", "busy"],
-  created_and_activated: ["Active", "ok"],
-  failed: ["Not created", "bad"],
+  pending: ["Waiting", "quiet", "clock"],
+  creating: ["Creating", "busy", "loading"],
+  unconfirmed: ["Checking", "warn", "scan"],
+  created: ["Created", "busy", "check"],
+  created_and_activated: ["Active", "ok", "active"],
+  failed: ["Not created", "bad", "close"],
 };
 
 const RUNNING_TITLES = {
@@ -126,26 +126,26 @@ export function BatchPage({ id }) {
       ${batch.status === "failed" &&
       html`<div class="actions">
         <button type="button" class="button button-primary" disabled=${busy} onClick=${() => act(resumeBatch, () => setRun(run + 1))}>
-          Resume import
+          <${Icon} name="resume" /> Resume import
         </button>
         <button type="button" class="button" disabled=${busy} onClick=${() => setConfirming(true)}>
-          Discard batch
+          <${Icon} name="trash" /> Discard batch
         </button>
       </div>`}
       ${done &&
       html`<div class="actions">
-        <a class="button button-primary" href="#/directory?batch=${batch.batch_id}">View in the directory</a>
-        <a class="button" href="#/">Import another file</a>
+        <a class="button button-primary" href="#/directory?batch=${batch.batch_id}"><${Icon} name="hospital" /> View in the directory</a>
+        <a class="button" href="#/"><${Icon} name="upload" /> Import another file</a>
       </div>`}
       ${batch.status === "discarded" &&
-      html`<div class="actions"><a class="button button-primary" href="#/">Import another file</a></div>`}
+      html`<div class="actions"><a class="button button-primary" href="#/"><${Icon} name="upload" /> Import another file</a></div>`}
     <//>
     ${error && html`<${Banner}>${error}<//>`}
 
     <dl class="facts">
-      <div><dt>Time</dt><dd><${Elapsed} batch=${batch} /></dd></div>
-      <div><dt>File</dt><dd>${batch.filename ?? "Untitled file"}</dd></div>
-      <div><dt>Batch ID</dt><dd class="copy"><code>${batch.batch_id}</code><${CopyButton} value=${batch.batch_id} what="batch ID" /></dd></div>
+      <div><dt><${Icon} name="clock" /> Time</dt><dd><${Elapsed} batch=${batch} /></dd></div>
+      <div><dt><${Icon} name="file" /> File</dt><dd>${batch.filename ?? "Untitled file"}</dd></div>
+      <div><dt><${Icon} name="hash" /> Batch ID</dt><dd class="copy"><code>${batch.batch_id}</code><${CopyButton} value=${batch.batch_id} what="batch ID" /></dd></div>
     </dl>
 
     <${BatchTable} batch=${batch} />
@@ -169,12 +169,12 @@ export const BatchTable = ({ batch }) => html`
       <tbody>
         ${batch.hospitals.map((row) => {
           const discarded = batch.status === "discarded";
-          const [label, tone] = discarded ? ["Removed", "quiet"] : ROW_STATUS[row.status];
+          const [label, tone, icon] = discarded ? ["Removed", "quiet", "trash"] : ROW_STATUS[row.status];
           return html`<tr key=${row.row} style=${{ "--i": row.row }}>
             <td class="col-row">${row.row}</td>
             <td><span class="strong">${row.name}</span>${row.error && html`<span class="sub sub-bad">${row.error}</span>`}</td>
             <td class="col-id">${discarded ? "None" : (row.hospital_id ?? (isSettled(batch) ? "None" : ""))}</td>
-            <td><${Badge} tone=${tone}>${label}<//></td>
+            <td><${Badge} tone=${tone} icon=${icon}>${label}<//></td>
           </tr>`;
         })}
       </tbody>
@@ -192,11 +192,11 @@ export function Steps({ batch }) {
   const reached = failed ? (batch.failed_hospitals ? 1 : 3) : lastRunning.current;
   return html`
     <ol class="steps">
-      ${STEPS.map(([status, label], position) => {
+      ${STEPS.map(([status, label, icon], position) => {
         const state =
           done || position < reached ? "done" : position > reached ? "todo" : failed ? "failed" : "current";
         return html`<li key=${status} class="step step-${state}" aria-current=${state === "current" ? "step" : null}>
-          <span class="step-mark">${state === "done" ? html`<${Icon} name="check" />` : state === "failed" ? html`<${Icon} name="close" />` : position + 1}</span>
+          <span class="step-mark">${state === "done" ? html`<${Icon} name="check" />` : state === "failed" ? html`<${Icon} name="close" />` : html`<${Icon} name=${icon} />`}</span>
           <span>${label}</span>
           ${state === "done" && html`<span class="visually-hidden"> (done)</span>`}
           ${state === "failed" && html`<span class="visually-hidden"> (failed)</span>`}

@@ -1,34 +1,29 @@
 import { html, useEffect, useRef, useState } from "../vendor/htm-preact-3.1.1.js";
+import { ICONS, LOGOS } from "./icons.js";
 
 export const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 export const asset = (path) => new URL(`../${path}`, import.meta.url).href;
 
-const ICONS = {
-  check: html`<path d="m5 12.500 4.500 4.500L19 7.500" />`,
-  alert: html`<path d="M12 8v5M12 16.500v.01M12 3.500 2.500 20h19z" />`,
-  close: html`<path d="M6.500 6.500l11 11M17.500 6.500l-11 11" />`,
-  plus: html`<path d="M12 5v14M5 12h14" />`,
-  copy: html`<path d="M9 9h10v10H9zM5 15V5h10" />`,
-  search: html`<path d="M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.500 15.500 20 20" />`,
-  refresh: html`<path d="M19.500 12a7.500 7.500 0 1 1-2.200-5.300L20 9.500M20 4.500v5h-5" />`,
-  chevron: html`<path d="m7 10 5 5 5-5" />`,
-  file: html`<path d="M6 3.500h8l4 4v13H6zM14 3.500v4h4M9 12.500h6M9 16h6" />`,
-  play: html`<path d="M7.500 5v14l11-7z" />`,
-  pause: html`<path d="M8.500 5.500v13M15.500 5.500v13" />`,
-  sun: html`<path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400" />`,
-  moon: html`<path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z" />`,
-};
+export const REPOSITORY = "https://github.com/geekyshubham/admit";
 
 export const Icon = ({ name }) => html`
-  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONS[name]}</svg>
+  <svg class="icon icon-${name}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONS[name]}</svg>
+`;
+
+export const Logo = ({ name }) => html`
+  <svg class="logo" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${LOGOS[name]}</svg>
 `;
 
 export const Mark = () => html`
   <svg class="mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-    <rect width="32" height="32" rx="8" />
-    <path class="mark-rows" d="M7 10h11M7 16h7M7 22h4" />
-    <path class="mark-check" d="m15.500 21 3.500 3.500 7-8.500" />
+    <rect class="mark-tile" width="32" height="32" rx="9" />
+    <path class="mark-cross" d="M13.500 5h5a2.500 2.500 0 0 1 2.500 2.500V11h3.500a2.500 2.500 0 0 1 2.500 2.500v5a2.500 2.500 0 0 1-2.500 2.500H21v3.500a2.500 2.500 0 0 1-2.500 2.500h-5a2.500 2.500 0 0 1-2.500-2.500V21H7.500A2.500 2.500 0 0 1 5 18.500v-5A2.500 2.500 0 0 1 7.500 11H11V7.500A2.500 2.500 0 0 1 13.500 5z" />
+    <path class="mark-check" d="m10.800 16.300 3.700 3.700 6.900-7.500" />
   </svg>
+`;
+
+export const External = ({ href, children, ...rest }) => html`
+  <a href=${href} target="_blank" rel="noopener noreferrer" ...${rest}>${children}<span class="visually-hidden"> (opens in a new tab)</span></a>
 `;
 
 export const Banner = ({ tone = "error", title, children }) => html`
@@ -38,7 +33,7 @@ export const Banner = ({ tone = "error", title, children }) => html`
   </div>
 `;
 
-export const Badge = ({ tone, children }) => html`<span class="badge badge-${tone}" key=${children}>${children}</span>`;
+export const Badge = ({ tone, icon, children }) => html`<span class="badge badge-${tone}" key=${children}>${icon && html`<${Icon} name=${icon} />`}${children}</span>`;
 
 export const Select = ({ options, value, onChange, ...rest }) => html`
   <span class="select">
@@ -53,9 +48,9 @@ export const Segments = ({ legend, name, options, value, onChange }) => html`
   <fieldset class="segments">
     <legend class="visually-hidden">${legend}</legend>
     ${options.map(
-      ([key, label]) => html`<label key=${key}>
+      ([key, label, logo]) => html`<label key=${key}>
         <input type="radio" name=${name} value=${key} checked=${value === key} onChange=${() => onChange(key)} />
-        <span>${label}</span>
+        <span>${logo && html`<${Logo} name=${logo} />`}${label}</span>
       </label>`,
     )}
   </fieldset>
