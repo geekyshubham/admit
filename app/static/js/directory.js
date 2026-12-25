@@ -1,6 +1,6 @@
 import { html, useEffect, useRef, useState } from "../vendor/htm-preact-3.1.1.js";
 import { listHospitals } from "./api.js";
-import { Banner, Icon, PageTitle, plural } from "./ui.js";
+import { Badge, Banner, Icon, PageTitle, Segments, Select, plural } from "./ui.js";
 
 const SIZES = [20, 50, 100];
 const FILTERS = [
@@ -94,15 +94,7 @@ export function DirectoryPage({ params }) {
         <${Icon} name="search" />
         <input id="search" type="search" maxlength="200" placeholder="Name, address, phone or ID" value=${query} onInput=${(event) => change({ query: event.target.value })} />
       </div>
-      <fieldset class="segments">
-        <legend class="visually-hidden">Filter by status</legend>
-        ${FILTERS.map(
-          ([value, label]) => html`<label key=${value}>
-            <input type="radio" name="status" value=${value} checked=${filter === value} onChange=${() => change({ filter: value })} />
-            <span>${label}</span>
-          </label>`,
-        )}
-      </fieldset>
+      <${Segments} legend="Filter by status" name="status" options=${FILTERS} value=${filter} onChange=${(value) => change({ filter: value })} />
       <button type="button" class="button" disabled=${loading} onClick=${() => setReload(reload + 1)}>
         <${Icon} name="refresh" /> Refresh
       </button>
@@ -113,23 +105,23 @@ export function DirectoryPage({ params }) {
 
     ${!result &&
     loading &&
-    html`<div class="skeleton" aria-hidden="true">${Array.from({ length: 6 }, (_, index) => html`<div key=${index}><span></span><span></span></div>`)}</div>`}
+    html`<div class="sheet skeleton" aria-hidden="true">${Array.from({ length: 6 }, (_, index) => html`<div key=${index}><span></span><span></span></div>`)}</div>`}
     ${result?.items.length > 0 &&
-    html`<table class="table ${loading ? "table-busy" : ""}" aria-busy=${loading}>
+    html`<div class="sheet"><table class="table ${loading ? "table-busy" : ""}" aria-busy=${loading}>
         <caption class="visually-hidden">Hospitals</caption>
         <thead><tr><th scope="col" class="col-row">ID</th><th scope="col">Hospital</th><th scope="col" class="col-phone">Phone</th><th scope="col" class="col-batch">Batch</th><th scope="col">Status</th></tr></thead>
         <tbody>
           ${result.items.map(
-            (hospital) => html`<tr key=${hospital.id}>
+            (hospital, index) => html`<tr key=${hospital.id} style=${{ "--i": index }}>
               <td class="col-row">${hospital.id}</td>
               <td><span class="strong">${hospital.name}</span><span class="sub">${hospital.address}</span></td>
-              <td class="col-phone">${hospital.phone || "None"}</td>
-              <td class="col-batch">${hospital.creation_batch_id ? html`<a href="#/directory?batch=${hospital.creation_batch_id}" title=${hospital.creation_batch_id}><code>${hospital.creation_batch_id.slice(0, 8)}</code></a>` : "None"}</td>
-              <td><span class="badge badge-${hospital.active ? "ok" : "quiet"}">${hospital.active ? "Active" : "Inactive"}</span></td>
+              <td class="col-phone">${hospital.phone || html`<span class="none">None</span>`}</td>
+              <td class="col-batch">${hospital.creation_batch_id ? html`<a href="#/directory?batch=${hospital.creation_batch_id}" title=${hospital.creation_batch_id}><code>${hospital.creation_batch_id.slice(0, 8)}</code></a>` : html`<span class="none">None</span>`}</td>
+              <td><${Badge} tone=${hospital.active ? "ok" : "quiet"}>${hospital.active ? "Active" : "Inactive"}<//></td>
             </tr>`,
           )}
         </tbody>
-      </table>
+      </table></div>
       <${Pager} page=${result.page} pages=${result.pages} total=${result.total} size=${size} onPage=${goTo} onSize=${(value) => change({ size: value })} />`}
     ${result?.total === 0 &&
     html`<div class="blank">
@@ -164,9 +156,7 @@ function Pager({ page, pages, total, size, onPage, onSize }) {
     <div class="pager">
       <label class="page-size">
         Rows per page
-        <select value=${size} onChange=${(event) => onSize(Number(event.target.value))}>
-          ${SIZES.map((value) => html`<option key=${value} value=${value}>${value}</option>`)}
-        </select>
+        <${Select} options=${SIZES.map((value) => [value, value])} value=${size} onChange=${(value) => onSize(Number(value))} />
       </label>
       ${pages > 1 &&
       html`<nav aria-label="Pages">

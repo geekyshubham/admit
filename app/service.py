@@ -24,7 +24,9 @@ class BulkImportService:
     def validate(self, content: bytes) -> ParsedCsv:
         return parse_csv(content, self._settings.max_rows)
 
-    def submit(self, content: bytes, filename: str | None, idempotency_key: str | None) -> Batch:
+    def submit(
+        self, content: bytes, filename: str | None, idempotency_key: str | None, client: str
+    ) -> Batch:
         fingerprint = hashlib.sha256(content).hexdigest()
         if idempotency_key and (previous := self._store.find_submission(idempotency_key)):
             if previous[0] != fingerprint:
@@ -41,8 +43,8 @@ class BulkImportService:
                 "Nothing was imported because the file has problems to fix.",
                 details=[vars(issue) for issue in parsed.errors],
             )
-        self._require_capacity()
-        batch = Batch.from_csv(parsed.rows, filename)
+        self._require_capacity(client)
+        batch = Batch.from_csv(parsed.rows, filename, client)
         self._store.add(batch, (idempotency_key, fingerprint) if idempotency_key else None)
         self._start(batch)
         return batch
@@ -53,7 +55,7 @@ class BulkImportService:
             raise ApiError(404, "batch_not_found", "This batch doesn't exist or has expired.")
         return batch
 
-    def resume(self, batch_id: UUID) -> Batch:
+    def resume(self, batch_id: UUID, client: str) -> Batch:
         batch = self.get(batch_id)
         if not batch.resumable:
             raise ApiError(
@@ -61,7 +63,8 @@ class BulkImportService:
                 "not_resumable",
                 f"Only failed batches can be resumed. This one is {_label(batch)}.",
             )
-        self._require_capacity()
+        self._require_capacity(client)
+        batch.owner = client
         self._start(batch)
         return batch
 
@@ -103,8 +106,17 @@ class BulkImportService:
             task.cancel()
         await asyncio.gather(*unfinished, return_exceptions=True)
 
-    def _require_capacity(self) -> None:
-        if self._store.active_count() >= self._settings.max_active_batches:
+    def _require_capacity(self, client: str) -> None:
+        active = self._store.active()
+        allowance = self._settings.max_active_batches_per_client
+        if sum(batch.owner == client for batch in active) >= allowance:
+            raise ApiError(
+                429,
+                "too_many_running",
+                f"You already have {allowance} imports running. Wait for one to finish.",
+                headers={"Retry-After": "5"},
+            )
+        if len(active) >= self._settings.max_active_batches:
             raise ApiError(
                 503,
                 "at_capacity",

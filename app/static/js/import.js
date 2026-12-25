@@ -2,7 +2,8 @@ import { html, useEffect, useMemo, useRef, useState } from "../vendor/htm-preact
 import { startImport, validateCsv } from "./api.js";
 import { COLUMNS, isBlank, toCsvFile } from "./csv.js";
 import { recentImports, remember } from "./history.js";
-import { Banner, Dial, Icon, PageTitle, formatWhen, plural } from "./ui.js";
+import { transition } from "./motion.js";
+import { Badge, Banner, Dial, Icon, PageTitle, Stage, asset, formatWhen, plural } from "./ui.js";
 
 const MAX_BYTES = 256 * 1024;
 const EXAMPLE_ROWS = `\nGeneral Hospital,"123 Main St",555-1234\nHarbour Clinic,"9 Pier St",`;
@@ -21,14 +22,19 @@ const newRow = (values = {}) => ({
   issue: null,
 });
 
-export function ImportPage() {
+export function ImportPage({ sample, onTour }) {
   const [draft, setDraft] = useState(null);
+  const show = (next) =>
+    transition(() => {
+      setDraft(next);
+      window.scrollTo(0, 0);
+    });
   return draft
-    ? html`<${Review} draft=${draft} onReset=${() => setDraft(null)} />`
-    : html`<${Upload} onReady=${setDraft} />`;
+    ? html`<${Review} draft=${draft} onReset=${() => show(null)} />`
+    : html`<${Upload} sample=${sample} onReady=${show} onTour=${onTour} />`;
 }
 
-function Upload({ onReady }) {
+function Upload({ sample, onReady, onTour }) {
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(null);
@@ -58,12 +64,16 @@ function Upload({ onReady }) {
 
   const useSample = async () => {
     try {
-      const response = await fetch("/static/sample.csv");
+      const response = await fetch(asset("sample.csv"));
       read(new File([await response.blob()], "sample.csv", { type: "text/csv" }));
     } catch {
       setProblem({ title: "The sample didn't load", messages: ["Check your connection and try again."] });
     }
   };
+
+  useEffect(() => {
+    if (sample) useSample();
+  }, []);
 
   const drop = (event) => {
     event.preventDefault();
@@ -71,31 +81,31 @@ function Upload({ onReady }) {
     read(event.dataTransfer.files[0]);
   };
 
-  return html`
-    <div class="page-head">
-      <${PageTitle} title="Import hospitals" />
-      <p class="lede">Upload a CSV, check it, then create every hospital in one batch. They go live together or not at all.</p>
-    </div>
+  const swallow = (event) => {
+    event.preventDefault();
+    setDragging(true);
+  };
 
-    <div class="upload-grid">
-      <section
-        class="drop ${dragging ? "drop-over" : ""}"
-        aria-label="Upload a CSV"
-        aria-busy=${busy}
-        onDragOver=${(event) => {
-          event.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave=${(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false);
-        }}
-        onDrop=${drop}
-      >
-        <${Dial} open=${dragging}>
+  return html`
+    <div
+      class="drop"
+      aria-busy=${busy}
+      onDragOver=${swallow}
+      onDragLeave=${(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false);
+      }}
+      onDrop=${drop}
+    >
+      <${Stage}
+        tone=${dragging ? "over" : ""}
+        dial=${html`<${Dial} mode=${busy ? "busy" : dragging ? "open" : "enter"}>
           <strong class="dial-word">${busy ? "Checking" : dragging ? "Let go" : "Drop CSV"}</strong>
-          <span class="dial-note">up to 20 hospitals</span>
-        <//>
-        <div class="drop-actions">
+          <span class="dial-note">20 rows max</span>
+        <//>`}
+      >
+        <${PageTitle} title="Import hospitals" />
+        <p class="lede">Upload a CSV, check it, then create every hospital in one batch. They go live together or not at all.</p>
+        <div class="actions">
           <input
             ref=${input}
             id="file"
@@ -108,21 +118,11 @@ function Upload({ onReady }) {
               event.target.value = "";
             }}
           />
-          <label for="file" class="button button-primary">Choose a file</label>
+          <label for="file" class="button button-primary"><${Icon} name="file" /> Choose a file</label>
           <button type="button" class="button" disabled=${busy} onClick=${useSample}>Use sample data</button>
+          <button type="button" class="button button-quiet" id="tour-start" disabled=${busy} onClick=${onTour}><${Icon} name="play" /> How it works</button>
         </div>
-      </section>
-
-      <section class="format" aria-labelledby="format-title">
-        <h2 id="format-title">File format</h2>
-        <pre class="code" tabindex="0" aria-label="Example CSV"><code><b>name,address,phone</b>${EXAMPLE_ROWS}</code></pre>
-        <dl class="rules">
-          <div><dt><code>name</code></dt><dd>Required, up to 200 characters</dd></div>
-          <div><dt><code>address</code></dt><dd>Required. Put it in quotes if it has commas</dd></div>
-          <div><dt><code>phone</code></dt><dd>Optional</dd></div>
-        </dl>
-        <a class="text-link" href="/static/template.csv" download="hospitals-template.csv">Download the template</a>
-      </section>
+      <//>
     </div>
 
     ${problem &&
@@ -130,10 +130,25 @@ function Upload({ onReady }) {
       <ul class="plain">${problem.messages.map((message) => html`<li>${message}</li>`)}</ul>
     <//>`}
 
+    <section class="format" aria-labelledby="format-title">
+      <div>
+        <h2 id="format-title">File format</h2>
+        <p class="section-note">One hospital per line, with a header. Every problem is shown before anything is created.</p>
+        <a class="text-link" href=${asset("template.csv")} download="hospitals-template.csv">Download the template</a>
+        <pre class="code" tabindex="0" aria-label="Example CSV"><code><b>name,address,phone</b>${EXAMPLE_ROWS}</code></pre>
+      </div>
+      <dl class="rules">
+        <div><dt><code>name</code></dt><dd>Required, up to 200 characters</dd></div>
+        <div><dt><code>address</code></dt><dd>Required, up to 300 characters. Put it in quotes if it has commas</dd></div>
+        <div><dt><code>phone</code></dt><dd>Optional, 3 to 20 digits. An extension such as x12 is fine</dd></div>
+        <div><dt><code>file</code></dt><dd>Up to 20 hospitals and 256 KB, saved as UTF-8</dd></div>
+      </dl>
+    </section>
+
     ${recent.length > 0 &&
     html`<section aria-labelledby="recent-title" class="recent">
       <h2 id="recent-title">Recent imports</h2>
-      <ul class="recent-list">
+      <ul class="sheet recent-list">
         ${recent.map((entry) => {
           const [label, tone] = RECENT_LABELS[entry.status] ?? ["In progress", "busy"];
           return html`<li key=${entry.id}>
@@ -141,7 +156,7 @@ function Upload({ onReady }) {
               <span class="recent-name">${entry.filename ?? "Untitled file"}</span>
               <span class="recent-meta">${plural(entry.total, "hospital")}</span>
               <time class="recent-meta" datetime=${entry.at}>${formatWhen(entry.at)}</time>
-              <span class="badge badge-${tone}">${label}</span>
+              <${Badge} tone=${tone}>${label}<//>
             </a>
           </li>`;
         })}
@@ -281,33 +296,32 @@ function Review({ draft, onReset }) {
         : "Add at least one hospital.";
 
   return html`
-    <div class="review-head">
-      <${Dial} states=${rows.map((row) => (Object.keys(cells.get(row.key)).length ? "problem" : "ready"))}>
-        <strong class="dial-number">${rows.length}</strong>
+    <${Stage}
+      compact
+      dial=${html`<${Dial} states=${rows.map((row) => (Object.keys(cells.get(row.key)).length ? "problem" : "ready"))}>
+        <strong class="dial-number"><span key=${rows.length} class="roll">${rows.length}</span></strong>
         <span class="dial-note">of ${limit} max</span>
-      <//>
-      <div class="review-intro">
-        <${PageTitle} title="Check your hospitals" />
-        <p class="lede" aria-live="polite">${summary}</p>
-        <p class="filename"><code>${draft.filename}</code></p>
-        <div class="actions">
-          ${problemRows.length > 0
-            ? html`<button type="button" class="button button-primary" onClick=${showFirstProblem}>
-                Go to the first problem
-              </button>`
-            : html`<button type="button" class="button button-primary" disabled=${!ready || starting} onClick=${start}>
-                ${starting ? "Starting import" : `Import ${plural(rows.length, "hospital")}`}
-              </button>`}
-          <button type="button" class="button" disabled=${starting} onClick=${onReset}>Choose another file</button>
-        </div>
+      <//>`}
+    >
+      <${PageTitle} title="Check your hospitals" />
+      <p class="lede" aria-live="polite">${summary}</p>
+      <p class="filename"><${Icon} name="file" /> ${draft.filename}</p>
+      <div class="actions">
+        ${problemRows.length > 0
+          ? html`<button type="button" class="button button-primary" onClick=${showFirstProblem}>
+              Go to the first problem
+            </button>`
+          : html`<button type="button" class="button button-primary" disabled=${!ready || starting} onClick=${start}>
+              ${starting ? "Starting import" : `Import ${plural(rows.length, "hospital")}`}
+            </button>`}
+        <button type="button" class="button" disabled=${starting} onClick=${onReset}>Choose another file</button>
       </div>
-    </div>
+    <//>
 
     ${error && html`<${Banner}>${error}<//>`}
     ${ignored.map((issue) => html`<${Banner} tone="note">${issue.message}<//>`)}
 
-    <div class="grid-head" aria-hidden="true"><span>Row</span><span>Name</span><span>Address</span><span>Phone</span></div>
-    <ol class="grid" ref=${list}>
+    <${ReviewSheet} list=${list}>
       ${rows.map(
         (row, index) => html`<${EditableRow}
           key=${row.key}
@@ -320,7 +334,7 @@ function Review({ draft, onReset }) {
           onRemove=${remove}
         />`,
       )}
-    </ol>
+    <//>
     ${rows.length < limit &&
     html`<button type="button" class="button add-row" disabled=${starting} onClick=${add}>
       <${Icon} name="plus" /> Add a hospital
@@ -328,10 +342,17 @@ function Review({ draft, onReset }) {
   `;
 }
 
-function EditableRow({ row, number, issues, note, locked, onEdit, onRemove }) {
+export const ReviewSheet = ({ list, children }) => html`
+  <div class="sheet review-sheet">
+    <div class="grid-head" aria-hidden="true"><span>Row</span><span>Name</span><span>Address</span><span>Phone</span></div>
+    <ol class="grid" ref=${list}>${children}</ol>
+  </div>
+`;
+
+export function EditableRow({ row, number, issues, note, locked, onEdit, onRemove }) {
   const hasProblem = Object.keys(issues).length > 0;
   return html`
-    <li class="grid-row ${hasProblem ? "row-problem" : ""}">
+    <li class="grid-row ${hasProblem ? "row-problem" : ""}" style=${{ "--i": Math.min(number, 20) }}>
       <span class="row-number">${number}</span>
       ${COLUMNS.map((column) => {
         const messageId = `issue-${row.key}-${column}`;
@@ -354,7 +375,7 @@ function EditableRow({ row, number, issues, note, locked, onEdit, onRemove }) {
           ${issues[column] && html`<span class="cell-issue" id=${messageId}>${issues[column]}</span>`}
         </div>`;
       })}
-      <button type="button" class="row-remove" disabled=${locked} aria-label="Remove row ${number}" title="Remove row" onClick=${() => onRemove(row.key)}>
+      <button type="button" class="icon-button row-remove" disabled=${locked} aria-label="Remove row ${number}" title="Remove row" onClick=${() => onRemove(row.key)}>
         <${Icon} name="close" />
       </button>
       ${issues.row && html`<p class="row-message row-message-bad">${issues.row}</p>`}

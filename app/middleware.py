@@ -1,7 +1,9 @@
+import asyncio
 import logging
 import re
 import time
 from ipaddress import IPv6Address, IPv6Network, ip_address
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -15,17 +17,17 @@ from app.rate_limit import TokenBucketLimiter
 
 logger = logging.getLogger(__name__)
 
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+API_PREFIXES = ("/hospitals", "/health")
 REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,64}")
-STRICT_CSP = (
+CONTENT_SECURITY_POLICY = (
     "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; "
     "form-action 'self'; frame-ancestors 'none'"
 )
-DOCS_CSP = (
-    "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-    "img-src 'self' data: https://fastapi.tiangolo.com; frame-ancestors 'none'"
-)
 SECURITY_HEADERS = {
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
@@ -51,22 +53,30 @@ class RequestContextMiddleware:
         token = request_id_var.set(request_id)
         started = time.perf_counter()
         status = 500
+        responding = False
 
         async def send_with_headers(message: Message) -> None:
-            nonlocal status
+            nonlocal status, responding
             if message["type"] == "http.response.start":
+                responding = True
                 status = message["status"]
                 headers = MutableHeaders(scope=message)
                 headers["X-Request-ID"] = request_id
-                headers["Content-Security-Policy"] = (
-                    DOCS_CSP if scope["path"] in ("/docs", "/redoc") else STRICT_CSP
-                )
+                if scope["path"].startswith(API_PREFIXES):
+                    headers["Cache-Control"] = "no-store"
                 for name, value in SECURITY_HEADERS.items():
                     headers[name] = value
             await send(message)
 
         try:
             await self.app(scope, receive, send_with_headers)
+        except Exception:
+            logger.exception("unhandled_error")
+            if responding:
+                raise
+            message = "Something went wrong on our side. Try again."
+            response = JSONResponse(error_body("internal_error", message, request_id), 500)
+            await response(scope, receive, send_with_headers)
         finally:
             logger.info(
                 "request",
@@ -78,6 +88,30 @@ class RequestContextMiddleware:
                 },
             )
             request_id_var.reset(token)
+
+
+class SameOriginMiddleware:
+    """Stops other websites from changing data through a visitor's browser."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["method"] not in SAFE_METHODS:
+            headers = Headers(scope=scope)
+            origin = headers.get("origin")
+            if origin is not None and urlsplit(origin).netloc != headers.get("host"):
+                response = JSONResponse(
+                    error_body(
+                        "cross_site_request",
+                        "Requests from other websites aren't allowed.",
+                        scope.get("state", {}).get("request_id"),
+                    ),
+                    status_code=403,
+                )
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 class RateLimitMiddleware:
@@ -96,7 +130,9 @@ class RateLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
-        decision = self.limiter.check(policy, self._client(scope))
+        client = self._client(scope)
+        scope.setdefault("state", {})["client"] = client
+        decision = self.limiter.check(policy, client)
         if scope["type"] == "websocket":
             if decision.allowed:
                 await self.app(scope, receive, send)
@@ -157,6 +193,8 @@ def _policy_for(scope: Scope) -> str | None:
     if scope["type"] not in ("http", "websocket"):
         return None
     path = scope["path"].rstrip("/")
+    if path == "/health/directory":
+        return "read"
     if path != "/hospitals" and not path.startswith("/hospitals/"):
         return None
     if scope["type"] == "http" and scope["method"] in ("POST", "DELETE"):
@@ -165,21 +203,32 @@ def _policy_for(scope: Scope) -> str | None:
 
 
 class BodyLimitMiddleware:
-    """Stops reading a request body once it passes the limit."""
+    """Stops reading a request body that is too large or too slow."""
 
-    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
+    def __init__(self, app: ASGIApp, max_bytes: int, timeout_seconds: float) -> None:
         self.app = app
         self.max_bytes = max_bytes
+        self.timeout_seconds = timeout_seconds
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
         received = 0
+        complete = False
+        deadline = time.monotonic() + self.timeout_seconds
 
         async def limited_receive() -> Message:
-            nonlocal received
-            message = await receive()
+            nonlocal received, complete
+            if complete:
+                return await receive()
+            try:
+                message = await asyncio.wait_for(receive(), max(deadline - time.monotonic(), 0))
+            except asyncio.TimeoutError as exc:
+                raise HTTPException(
+                    408, "The upload took too long. Try again.", {"Connection": "close"}
+                ) from exc
+            complete = not message.get("more_body", False)
             received += len(message.get("body", b""))
             if received > self.max_bytes:
                 raise HTTPException(

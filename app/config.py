@@ -19,10 +19,13 @@ class Settings(BaseSettings):
     directory_backoff_base_seconds: float = 0.5
     directory_backoff_max_seconds: float = 8
     directory_cache_seconds: float = 5
+    directory_max_response_bytes: int = 5 * 1024 * 1024
 
     max_rows: int = Field(default=20, ge=1)
     max_upload_bytes: int = 256 * 1024
+    upload_timeout_seconds: float = 20
     max_active_batches: int = Field(default=10, ge=1)
+    max_active_batches_per_client: int = Field(default=3, ge=1)
     max_stored_batches: int = Field(default=500, ge=1)
     batch_ttl_seconds: float = 24 * 60 * 60
     sync_wait_seconds: float = 90

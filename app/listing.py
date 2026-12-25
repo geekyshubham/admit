@@ -1,8 +1,9 @@
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
 from uuid import UUID
+
+from app.schemas import Hospital
 
 
 @dataclass(frozen=True)
@@ -11,21 +12,21 @@ class HospitalFilter:
     active: bool | None = None
     batch_id: UUID | None = None
 
-    def matches(self, hospital: dict[str, Any]) -> bool:
-        if self.active is not None and hospital.get("active") is not self.active:
+    def matches(self, hospital: Hospital) -> bool:
+        if self.active is not None and hospital.active is not self.active:
             return False
-        if self.batch_id and hospital.get("creation_batch_id") != str(self.batch_id):
+        if self.batch_id and hospital.creation_batch_id != self.batch_id:
             return False
         needle = self.query.strip().casefold()
         return not needle or any(
-            needle in str(hospital.get(field) or "").casefold()
-            for field in ("name", "address", "phone", "id")
+            needle in value.casefold()
+            for value in (hospital.name, hospital.address, hospital.phone or "", str(hospital.id))
         )
 
 
 @dataclass(frozen=True)
 class Page:
-    items: list[dict[str, Any]]
+    items: list[Hospital]
     page: int
     page_size: int
     total: int
@@ -36,9 +37,8 @@ class Page:
 
 
 def find_hospitals(
-    hospitals: Sequence[dict[str, Any]], criteria: HospitalFilter, page: int, page_size: int
+    hospitals: Sequence[Hospital], criteria: HospitalFilter, page: int, page_size: int
 ) -> Page:
     matches = [hospital for hospital in hospitals if criteria.matches(hospital)]
-    matches.sort(key=lambda hospital: hospital["id"], reverse=True)
     start = (page - 1) * page_size
     return Page(matches[start : start + page_size], page, page_size, len(matches))

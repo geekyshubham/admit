@@ -18,6 +18,8 @@ jobs:
       - run: uv run ruff check .
       - run: uv run mypy
       - run: uv run pytest --cov=app --cov-fail-under=90
+      - run: uv export --frozen --no-emit-project --format requirements-txt -o requirements.txt
+      - run: uvx pip-audit==2.10.1 -r requirements.txt --require-hashes --disable-pip
 
   browser:
     runs-on: ubuntu-latest

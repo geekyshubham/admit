@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Import hospitals · Admit</title>
     <meta name="description" content="Import up to 20 hospitals from a CSV and activate them together." />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="color-scheme" content="light dark" />
+    <script src="/static/js/theme.js"></script>
     <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
     <link rel="preload" href="/static/fonts/figtree-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/static/styles.css" />
@@ -15,10 +16,13 @@
     <link rel="modulepreload" href="/static/js/import.js" />
     <link rel="modulepreload" href="/static/js/batch.js" />
     <link rel="modulepreload" href="/static/js/directory.js" />
+    <link rel="modulepreload" href="/static/js/api-docs.js" />
+    <link rel="modulepreload" href="/static/js/motion.js" />
+    <link rel="modulepreload" href="/static/js/tour.js" />
     <script type="module" src="/static/js/app.js"></script>
   </head>
   <body>
     <div id="root"></div>
-    <noscript>Admit needs JavaScript. You can still use the API at <a href="/docs">/docs</a>.</noscript>
+    <noscript>Admit needs JavaScript. You can still use the API described in <a href="/openapi.json">/openapi.json</a>.</noscript>
   </body>
 </html>

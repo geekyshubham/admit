@@ -12,7 +12,12 @@ REQUIRED_COLUMNS = ("name", "address")
 COLUMNS = (*REQUIRED_COLUMNS, "phone")
 MAX_LENGTHS = {"name": 200, "address": 300, "phone": 40}
 MAX_PREVIEW_ROWS = 100
-PHONE_PATTERN = re.compile(r"\+?[\d\s().\-/]+(?:\s*(?:x|ext\.?)\s*\d{1,6})?", re.IGNORECASE)
+PHONE_PATTERN = re.compile(
+    r"\+?[\d\s().\-/]+(?:\s*(?:x|ext\.?)\s*\d{1,6})?", re.IGNORECASE | re.ASCII
+)
+HIDDEN_CATEGORIES = {"Cc", "Cf", "Co", "Cs"}
+WORD_JOINERS = {"\u200c", "\u200d"}
+FORMULA_STARTS = ("=", "+", "-", "@")
 
 
 @dataclass(frozen=True)
@@ -162,7 +167,7 @@ def _read_rows(
             continue
         number = result.total_rows
         values = {
-            column: " ".join(cells[index].split()) if index < len(cells) else ""
+            column: _tidy(cells[index]) if index < len(cells) else ""
             for column, index in positions.items()
         }
         result.rows.append(
@@ -184,6 +189,10 @@ def _read_rows(
                 result.errors.append(Issue(*problem, row=number, line=start, column=column))
 
 
+def _tidy(value: str) -> str:
+    return " ".join(unicodedata.normalize("NFC", value).split())
+
+
 def _check_value(column: str, value: str) -> tuple[str, str] | None:
     if not value:
         if column in REQUIRED_COLUMNS:
@@ -191,12 +200,20 @@ def _check_value(column: str, value: str) -> tuple[str, str] | None:
         return None
     if len(value) > MAX_LENGTHS[column]:
         return "too_long", f"Shorten this to {MAX_LENGTHS[column]} characters."
-    if any(unicodedata.category(character) == "Cc" for character in value):
-        return "invalid_characters", "Remove the hidden control characters."
+    if any(
+        unicodedata.category(character) in HIDDEN_CATEGORIES and character not in WORD_JOINERS
+        for character in value
+    ):
+        return "invalid_characters", "Remove the hidden characters."
     if column == "phone":
         digits = sum(character.isdigit() for character in value)
         if not PHONE_PATTERN.fullmatch(value) or not 3 <= digits <= 20:
             return "invalid_phone", "Use a phone number such as 555-1234, or leave it blank."
+        return None
+    if unicodedata.normalize("NFKC", value[0]).startswith(FORMULA_STARTS):
+        return "unsafe_start", "Remove the first symbol. Spreadsheets can run it as a formula."
+    if not any(character.isalnum() for character in value):
+        return "required", "Use at least one letter or number."
     return None
 
 

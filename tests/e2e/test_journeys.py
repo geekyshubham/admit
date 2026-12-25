@@ -41,8 +41,12 @@ def page(
         time.sleep(0.01)
     port = server.servers[0].sockets[0].getsockname()[1]
     width, height = request.param
+    origin = f"http://127.0.0.1:{port}"
+    seen = {"origin": origin, "localStorage": [{"name": "admit.tour", "value": "done"}]}
     context = browser.new_context(
-        base_url=f"http://127.0.0.1:{port}", viewport={"width": width, "height": height}
+        base_url=origin,
+        viewport={"width": width, "height": height},
+        storage_state={"cookies": [], "origins": [seen]},
     )
     context.set_default_timeout(8000)
     page = context.new_page()
@@ -106,6 +110,70 @@ def test_unreadable_file_explains_itself(page: Page, tmp_path: Path) -> None:
     workbook.write_bytes(b"PK\x03\x04binary")
     page.set_input_files("#file", workbook)
     expect(page.get_by_role("alert")).to_contain_text("Excel workbook")
+
+
+def test_template_can_be_downloaded_and_imported(page: Page, tmp_path: Path) -> None:
+    with page.expect_download() as download:
+        page.get_by_role("link", name="Download the template").click()
+    template = tmp_path / "hospitals-template.csv"
+    download.value.save_as(template)
+    page.set_input_files("#file", template)
+    expect(page.get_by_text("Everything checks out.")).to_be_visible()
+
+
+def test_theme_follows_the_system_until_changed(page: Page) -> None:
+    root = page.locator("html")
+    page.emulate_media(color_scheme="dark")
+    page.reload()
+    expect(root).to_have_attribute("data-theme", "dark")
+    page.get_by_role("button", name="Switch to light theme").click()
+    expect(root).to_have_attribute("data-theme", "light")
+    page.reload()
+    expect(root).to_have_attribute("data-theme", "light")
+
+
+def test_api_reference_can_send_requests(page: Page, directory: FakeDirectory) -> None:
+    page.goto("/docs")
+    expect(page.get_by_role("heading", name="API reference")).to_be_visible()
+    validate = page.locator("#validate-a-csv")
+    validate.get_by_label("Response status").select_option("429")
+    expect(validate.get_by_label("Response", exact=True)).to_contain_text("rate_limited")
+    validate.get_by_role("button", name="Try it").click()
+    validate.get_by_role("button", name="Use sample data").click()
+    expect(validate.get_by_text("sample.csv")).to_be_visible()
+    validate.get_by_role("button", name="Send request").click()
+    expect(validate.get_by_label("Live response", exact=True)).to_contain_text('"total_rows": 12')
+    assert directory.hospitals == {}
+
+
+def test_api_reference_links_to_a_section(page: Page) -> None:
+    page.goto("/#/api/limits")
+    expect(page.get_by_role("heading", name="Limits", exact=True)).to_be_in_viewport()
+
+
+def test_tour_plays_on_the_first_visit_only(page: Page, directory: FakeDirectory) -> None:
+    page.evaluate("localStorage.removeItem('admit.tour')")
+    page.reload()
+    tour = page.get_by_role("dialog")
+    expect(tour.get_by_role("heading", name="Drop in a CSV")).to_be_focused()
+    expect(tour.get_by_role("heading", name="Fix mistakes on the spot")).to_be_visible(timeout=9000)
+    page.keyboard.press("Escape")
+    expect(tour).to_be_hidden()
+    expect(page.get_by_role("button", name="How it works")).to_be_focused()
+    page.reload()
+    page.wait_for_timeout(1600)
+    expect(tour).to_be_hidden()
+    assert directory.hospitals == {}
+
+
+def test_tour_can_be_replayed_and_ends_with_the_sample(page: Page) -> None:
+    page.get_by_role("button", name="How it works").click()
+    tour = page.get_by_role("dialog")
+    for title in ("Fix mistakes", "Import them", "Watch them", "Find them"):
+        tour.get_by_role("button", name="Next").click()
+        expect(tour.get_by_role("heading", name=title)).to_be_in_viewport()
+    tour.get_by_role("button", name="Try sample data").click()
+    expect(page.get_by_role("button", name="Import 12 hospitals")).to_be_enabled()
 
 
 def test_directory_pages_can_be_browsed(page: Page, directory: FakeDirectory) -> None:

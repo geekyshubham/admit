@@ -73,25 +73,25 @@ class BatchProcessor:
         row.mark(RowStatus.CREATING)
         batch.touch()
         try:
-            record = await self._directory.create(batch.id, row.name, row.address, row.phone)
+            hospital_id = await self._directory.create(batch.id, row.name, row.address, row.phone)
         except DirectoryError as exc:
             if exc.failure is Failure.UNCONFIRMED:
                 row.mark(RowStatus.UNCONFIRMED)
             else:
                 row.mark(RowStatus.FAILED, error=exc.message)
         else:
-            row.mark(RowStatus.CREATED, hospital_id=record["id"])
+            row.mark(RowStatus.CREATED, hospital_id=hospital_id)
         batch.touch()
 
     async def _reconcile(self, batch: Batch) -> None:
-        records = {record["id"]: record for record in await self._directory.list_batch(batch.id)}
+        records = {record.id: record for record in await self._directory.list_batch(batch.id)}
         for row in batch.rows:
             if row.hospital_id is not None and records.pop(row.hospital_id, None) is None:
                 row.mark(RowStatus.PENDING)
 
         unclaimed: dict[tuple[Any, ...], list[int]] = defaultdict(list)
         for record in records.values():
-            unclaimed[(record["name"], record["address"], record.get("phone"))].append(record["id"])
+            unclaimed[(record.name, record.address, record.phone)].append(record.id)
         for row in batch.rows:
             if row.status not in (RowStatus.PENDING, RowStatus.UNCONFIRMED):
                 continue
@@ -116,7 +116,7 @@ class BatchProcessor:
             await self._directory.activate_batch(batch.id)
         except DirectoryError as exc:
             records = await self._directory.list_batch(batch.id)
-            if len(records) != len(batch.rows) or not all(r.get("active") for r in records):
+            if len(records) != len(batch.rows) or not all(record.active for record in records):
                 raise DirectoryError(
                     exc.failure, "Every hospital was created, but activating the batch failed."
                 ) from exc

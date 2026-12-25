@@ -1,13 +1,13 @@
 import { html, useEffect, useRef, useState } from "../vendor/htm-preact-3.1.1.js";
 import { discardBatch, followBatch, isSettled, resumeBatch } from "./api.js";
 import { remember } from "./history.js";
-import { Banner, Dial, Dialog, Icon, PageTitle, plural } from "./ui.js";
+import { Badge, Banner, CopyButton, Dial, Dialog, Icon, PageTitle, Stage, plural } from "./ui.js";
 
 const STEPS = [
-  ["connecting", "Reach the directory"],
-  ["creating", "Create each hospital"],
-  ["verifying", "Verify the records"],
-  ["activating", "Activate the batch"],
+  ["connecting", "Connect"],
+  ["creating", "Create"],
+  ["verifying", "Verify"],
+  ["activating", "Activate"],
 ];
 
 const ROW_STATUS = {
@@ -28,7 +28,7 @@ const RUNNING_TITLES = {
   discarding: "Discarding the batch",
 };
 
-function describe(batch) {
+export function describe(batch) {
   const { status, total_hospitals: total, failed_hospitals: failed } = batch;
   if (status === "completed") {
     return [
@@ -105,79 +105,84 @@ export function BatchPage({ id }) {
   const done = batch.status === "completed";
   const created = batch.processed_hospitals;
 
+  const running = !isSettled(batch);
+
   return html`
-    <div class="batch">
-      <div class="batch-side">
-        <${Dial}
-          states=${batch.hospitals.map((row) => row.status)}
-          label="${created} of ${plural(batch.total_hospitals, "hospital")} created"
-        >
-          <strong class="dial-number ${done ? "is-live" : ""}">${created}</strong>
-          <span class="dial-note">of ${batch.total_hospitals} ${done ? "live" : "created"}</span>
-        <//>
-        <${Steps} batch=${batch} />
-      </div>
+    <${Stage}
+      tone=${done ? "live" : ""}
+      footer=${html`<${Steps} batch=${batch} />`}
+      dial=${html`<${Dial}
+        mode=${done ? "live" : running ? "running" : ""}
+        states=${batch.status === "discarded" ? [] : batch.hospitals.map((row) => row.status)}
+        label="${created} of ${plural(batch.total_hospitals, "hospital")} created"
+      >
+        <strong class="dial-number"><span key=${created} class="roll">${created}</span></strong>
+        <span class="dial-note">of ${batch.total_hospitals} ${done ? "live" : "created"}</span>
+      <//>`}
+    >
+      <${PageTitle} title=${title} />
+      <p class="lede">${lede}</p>
+      <p class="visually-hidden" aria-live="polite">${title}</p>
+      ${batch.status === "failed" &&
+      html`<div class="actions">
+        <button type="button" class="button button-primary" disabled=${busy} onClick=${() => act(resumeBatch, () => setRun(run + 1))}>
+          Resume import
+        </button>
+        <button type="button" class="button" disabled=${busy} onClick=${() => setConfirming(true)}>
+          Discard batch
+        </button>
+      </div>`}
+      ${done &&
+      html`<div class="actions">
+        <a class="button button-primary" href="#/directory?batch=${batch.batch_id}">View in the directory</a>
+        <a class="button" href="#/">Import another file</a>
+      </div>`}
+      ${batch.status === "discarded" &&
+      html`<div class="actions"><a class="button button-primary" href="#/">Import another file</a></div>`}
+    <//>
+    ${error && html`<${Banner}>${error}<//>`}
 
-      <div class="batch-main">
-        <${PageTitle} title=${title} />
-        <p class="lede">${lede}</p>
-        <p class="visually-hidden" aria-live="polite">${title}</p>
+    <dl class="facts">
+      <div><dt>Time</dt><dd><${Elapsed} batch=${batch} /></dd></div>
+      <div><dt>File</dt><dd>${batch.filename ?? "Untitled file"}</dd></div>
+      <div><dt>Batch ID</dt><dd class="copy"><code>${batch.batch_id}</code><${CopyButton} value=${batch.batch_id} what="batch ID" /></dd></div>
+    </dl>
 
-        ${batch.status === "failed" &&
-        html`<div class="actions">
-          <button type="button" class="button button-primary" disabled=${busy} onClick=${() => act(resumeBatch, () => setRun(run + 1))}>
-            Resume import
-          </button>
-          <button type="button" class="button button-danger" disabled=${busy} onClick=${() => setConfirming(true)}>
-            Discard batch
-          </button>
-        </div>`}
-        ${done &&
-        html`<div class="actions">
-          <a class="button button-primary" href="#/directory?batch=${batch.batch_id}">View in the directory</a>
-          <a class="button" href="#/">Import another file</a>
-        </div>`}
-        ${batch.status === "discarded" &&
-        html`<div class="actions"><a class="button button-primary" href="#/">Import another file</a></div>`}
-        ${error && html`<${Banner}>${error}<//>`}
-
-        <dl class="facts">
-          <div><dt>Time</dt><dd><${Elapsed} batch=${batch} /></dd></div>
-          <div><dt>File</dt><dd>${batch.filename ?? "Untitled file"}</dd></div>
-          <div><dt>Batch ID</dt><dd><${CopyId} value=${batch.batch_id} /></dd></div>
-        </dl>
-
-        <table class="table">
-          <caption class="visually-hidden">Hospitals in this batch</caption>
-          <thead><tr><th scope="col" class="col-row">Row</th><th scope="col">Hospital</th><th scope="col" class="col-id">Directory ID</th><th scope="col">Status</th></tr></thead>
-          <tbody>
-            ${batch.hospitals.map((row) => {
-              const [label, tone] = ROW_STATUS[row.status];
-              const discarded = batch.status === "discarded";
-              return html`<tr key=${row.row}>
-                <td class="col-row">${row.row}</td>
-                <td><span class="strong">${row.name}</span>${row.error && html`<span class="sub sub-bad">${row.error}</span>`}</td>
-                <td class="col-id">${discarded ? "None" : (row.hospital_id ?? (isSettled(batch) ? "None" : ""))}</td>
-                <td><span class="badge badge-${discarded ? "quiet" : tone}">${discarded ? "Removed" : label}</span></td>
-              </tr>`;
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <${BatchTable} batch=${batch} />
 
     <${Dialog} open=${confirming} onClose=${() => setConfirming(false)} labelledby="discard-title">
       <h2 id="discard-title">Discard this batch?</h2>
       <p>${created ? `The ${plural(created, "hospital")} already created will be removed from the directory.` : "No hospitals were created, so there's nothing to remove."} You can't undo this.</p>
       <div class="actions">
-        <button type="button" class="button button-danger-solid" disabled=${busy} onClick=${() => act(discardBatch).then(() => setConfirming(false))}>Discard batch</button>
+        <button type="button" class="button button-danger" disabled=${busy} onClick=${() => act(discardBatch).then(() => setConfirming(false))}>Discard batch</button>
         <button type="button" class="button" onClick=${() => setConfirming(false)}>Keep batch</button>
       </div>
     <//>
   `;
 }
 
-function Steps({ batch }) {
+export const BatchTable = ({ batch }) => html`
+  <div class="sheet">
+    <table class="table">
+      <caption class="visually-hidden">Hospitals in this batch</caption>
+      <thead><tr><th scope="col" class="col-row">Row</th><th scope="col">Hospital</th><th scope="col" class="col-id">Directory ID</th><th scope="col">Status</th></tr></thead>
+      <tbody>
+        ${batch.hospitals.map((row) => {
+          const discarded = batch.status === "discarded";
+          const [label, tone] = discarded ? ["Removed", "quiet"] : ROW_STATUS[row.status];
+          return html`<tr key=${row.row} style=${{ "--i": row.row }}>
+            <td class="col-row">${row.row}</td>
+            <td><span class="strong">${row.name}</span>${row.error && html`<span class="sub sub-bad">${row.error}</span>`}</td>
+            <td class="col-id">${discarded ? "None" : (row.hospital_id ?? (isSettled(batch) ? "None" : ""))}</td>
+            <td><${Badge} tone=${tone}>${label}<//></td>
+          </tr>`;
+        })}
+      </tbody>
+    </table>
+  </div>
+`;
+
+export function Steps({ batch }) {
   const lastRunning = useRef(0);
   const index = STEPS.findIndex(([status]) => status === batch.status);
   if (index >= 0) lastRunning.current = index;
@@ -192,7 +197,7 @@ function Steps({ batch }) {
           done || position < reached ? "done" : position > reached ? "todo" : failed ? "failed" : "current";
         return html`<li key=${status} class="step step-${state}" aria-current=${state === "current" ? "step" : null}>
           <span class="step-mark">${state === "done" ? html`<${Icon} name="check" />` : state === "failed" ? html`<${Icon} name="close" />` : position + 1}</span>
-          ${label}
+          <span>${label}</span>
           ${state === "done" && html`<span class="visually-hidden"> (done)</span>`}
           ${state === "failed" && html`<span class="visually-hidden"> (failed)</span>`}
         </li>`;
@@ -213,19 +218,4 @@ function Elapsed({ batch }) {
   }, [settled]);
   const extra = settled ? 0 : Math.max(0, now - received.current.at) / 1000;
   return html`<span class="number">${(batch.processing_time_seconds + extra).toFixed(1)} s</span>`;
-}
-
-function CopyId({ value }) {
-  const [state, setState] = useState("idle");
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setState("copied");
-    } catch {
-      setState("failed");
-    }
-    setTimeout(() => setState("idle"), 2000);
-  };
-  const label = { idle: "Copy", copied: "Copied", failed: "Select it to copy" }[state];
-  return html`<span class="copy"><code>${value}</code><button type="button" class="copy-button" aria-label="${label} batch ID" onClick=${copy}><${Icon} name=${state === "copied" ? "check" : "copy"} /><span aria-live="polite">${label}</span></button></span>`;
 }

@@ -63,6 +63,7 @@ def _now() -> datetime:
 class Batch:
     rows: list[HospitalRow]
     filename: str | None = None
+    owner: str = ""
     id: UUID = field(default_factory=uuid4)
     status: BatchStatus = BatchStatus.QUEUED
     message: str | None = None
@@ -70,14 +71,17 @@ class Batch:
     created_at: datetime = field(default_factory=_now)
     updated_at: datetime = field(default_factory=_now)
     version: int = 0
+    snapshot: tuple[tuple[int, int], str] | None = None
     _elapsed: float = 0
     _started: float | None = None
     _changed: asyncio.Event = field(default_factory=asyncio.Event)
 
     @classmethod
-    def from_csv(cls, rows: list[CsvRow], filename: str | None) -> "Batch":
+    def from_csv(cls, rows: list[CsvRow], filename: str | None, owner: str) -> "Batch":
         return cls(
-            rows=[HospitalRow(r.row, r.name, r.address, r.phone) for r in rows], filename=filename
+            rows=[HospitalRow(r.row, r.name, r.address, r.phone) for r in rows],
+            filename=filename,
+            owner=owner,
         )
 
     @property
@@ -161,8 +165,8 @@ class BatchStore:
         batch = self.get(entry[1]) if entry else None
         return (entry[0], batch) if entry and batch else None
 
-    def active_count(self) -> int:
-        return sum(not batch.settled for _, batch in self._batches.values())
+    def active(self) -> list[Batch]:
+        return [batch for _, batch in self._batches.values() if not batch.settled]
 
     def _expired(self, added: float, batch: Batch) -> bool:
         return batch.settled and time.monotonic() - added > self._ttl

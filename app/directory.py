@@ -1,18 +1,24 @@
 import asyncio
+import json
 import logging
 import random
 import time
+from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 from uuid import UUID
 
 import httpx
+from pydantic import TypeAdapter, ValidationError
 
 from app.config import Settings
+from app.schemas import Hospital
 
 logger = logging.getLogger(__name__)
 
 NOT_APPLIED_STATUSES = {429, 503}
+UNREADABLE = "The directory sent a reply we couldn't read."
+HOSPITALS = TypeAdapter(list[Hospital])
 NOT_SENT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
 
@@ -28,6 +34,17 @@ class DirectoryError(Exception):
         self.failure = failure
         self.message = message
         self.status = status
+
+
+@dataclass(frozen=True)
+class Reply:
+    status: int
+    retry_after: float | None
+    body: bytes
+
+    @property
+    def ok(self) -> bool:
+        return 200 <= self.status < 300
 
 
 class DirectoryClient:
@@ -46,6 +63,7 @@ class DirectoryClient:
             limits=httpx.Limits(
                 max_connections=settings.directory_max_concurrency + 5,
                 max_keepalive_connections=settings.directory_max_concurrency,
+                keepalive_expiry=60,
             ),
         )
         self._slots = asyncio.Semaphore(settings.directory_max_concurrency)
@@ -53,7 +71,7 @@ class DirectoryClient:
         self._list_lock = asyncio.Lock()
         self._last_contact: float | None = None
         self._last_wake_failed = False
-        self._list_cache: tuple[float, list[dict[str, Any]]] | None = None
+        self._list_cache: tuple[float, list[Hospital]] | None = None
 
     async def close(self) -> None:
         await self._http.aclose()
@@ -95,41 +113,42 @@ class DirectoryClient:
                 Failure.UNAVAILABLE, "The hospital directory isn't responding. Try again shortly."
             )
 
-    async def create(
-        self, batch_id: UUID, name: str, address: str, phone: str | None
-    ) -> dict[str, Any]:
+    async def create(self, batch_id: UUID, name: str, address: str, phone: str | None) -> int:
         payload = {
             "name": name,
             "address": address,
             "phone": phone,
             "creation_batch_id": str(batch_id),
         }
-        response = await self._request("POST", "/hospitals/", json=payload, repeatable=False)
+        reply = await self._request("POST", "/hospitals/", payload=payload, repeatable=False)
         self._list_cache = None
-        record = _json(response)
+        record = _parse(reply)
         if not isinstance(record, dict) or not isinstance(record.get("id"), int):
             raise DirectoryError(
                 Failure.UNCONFIRMED, "The directory's reply didn't include a hospital ID."
             )
-        return record
+        return int(record["id"])
 
-    async def list_batch(self, batch_id: UUID) -> list[dict[str, Any]]:
+    async def list_batch(self, batch_id: UUID) -> list[Hospital]:
         try:
-            response = await self._request("GET", f"/hospitals/batch/{batch_id}")
+            reply = await self._request("GET", f"/hospitals/batch/{batch_id}")
         except DirectoryError as exc:
             if exc.status == 404:
                 return []
             raise
-        return _json_list(response)
+        try:
+            return HOSPITALS.validate_python(_parse(reply))
+        except ValidationError as exc:
+            raise DirectoryError(Failure.UNCONFIRMED, UNREADABLE) from exc
 
-    async def list_all(self) -> list[dict[str, Any]]:
+    async def list_all(self) -> list[Hospital]:
         async with self._list_lock:
             now = time.monotonic()
             if self._list_cache and now - self._list_cache[0] < (
                 self._settings.directory_cache_seconds
             ):
                 return self._list_cache[1]
-            hospitals = _json_list(await self._request("GET", "/hospitals/"))
+            hospitals = _readable_hospitals(_parse(await self._request("GET", "/hospitals/")))
             self._list_cache = (time.monotonic(), hospitals)
             return hospitals
 
@@ -156,16 +175,16 @@ class DirectoryClient:
         method: str,
         path: str,
         *,
-        json: dict[str, Any] | None = None,
+        payload: dict[str, Any] | None = None,
         repeatable: bool = True,
-    ) -> httpx.Response:
+    ) -> Reply:
         attempt = 0
         while True:
             attempt += 1
             retry_after: float | None = None
             try:
                 async with self._slots:
-                    response = await self._http.request(method, path, json=json)
+                    reply = await self._send(method, path, payload)
             except NOT_SENT_ERRORS:
                 error = DirectoryError(
                     Failure.UNAVAILABLE, "Couldn't reach the hospital directory."
@@ -176,10 +195,10 @@ class DirectoryClient:
                 )
             else:
                 self._last_contact = time.monotonic()
-                if response.is_success:
-                    return response
-                error = _error_from(response)
-                retry_after = _retry_after(response)
+                if reply.ok:
+                    return reply
+                error = _error_from(reply.status)
+                retry_after = reply.retry_after
 
             can_repeat = error.failure is Failure.UNAVAILABLE or (
                 error.failure is Failure.UNCONFIRMED and repeatable
@@ -193,6 +212,20 @@ class DirectoryClient:
             )
             await asyncio.sleep(delay)
 
+    async def _send(self, method: str, path: str, payload: dict[str, Any] | None) -> Reply:
+        limit = self._settings.directory_max_response_bytes
+        async with self._http.stream(method, path, json=payload) as response:
+            body = bytearray()
+            async for chunk in response.aiter_bytes():
+                body += chunk
+                if len(body) > limit:
+                    raise DirectoryError(
+                        Failure.REJECTED, "The directory's reply is too large to read."
+                    )
+            header = response.headers.get("retry-after", "")
+            retry_after = float(header) if header.isascii() and header.isdigit() else None
+            return Reply(response.status_code, retry_after, bytes(body))
+
     def _delay(self, attempt: int, retry_after: float | None) -> float:
         ceiling = self._settings.directory_backoff_max_seconds
         if retry_after is not None:
@@ -201,8 +234,7 @@ class DirectoryClient:
         return random.uniform(0.5, 1) * min(base, ceiling)
 
 
-def _error_from(response: httpx.Response) -> DirectoryError:
-    status = response.status_code
+def _error_from(status: int) -> DirectoryError:
     if status in NOT_APPLIED_STATUSES:
         return DirectoryError(Failure.UNAVAILABLE, "The hospital directory is busy.", status)
     if status >= 500:
@@ -214,22 +246,23 @@ def _error_from(response: httpx.Response) -> DirectoryError:
     )
 
 
-def _retry_after(response: httpx.Response) -> float | None:
-    value = response.headers.get("retry-after", "")
-    return float(value) if value.isdigit() else None
-
-
-def _json(response: httpx.Response) -> Any:
+def _parse(reply: Reply) -> Any:
     try:
-        return response.json()
+        return json.loads(reply.body)
     except ValueError as exc:
-        raise DirectoryError(
-            Failure.UNCONFIRMED, "The directory sent a reply we couldn't read."
-        ) from exc
+        raise DirectoryError(Failure.UNCONFIRMED, UNREADABLE) from exc
 
 
-def _json_list(response: httpx.Response) -> list[dict[str, Any]]:
-    data = _json(response)
-    if not isinstance(data, list):
-        raise DirectoryError(Failure.UNCONFIRMED, "The directory sent a reply we couldn't read.")
-    return data
+def _readable_hospitals(records: Any) -> list[Hospital]:
+    if not isinstance(records, list):
+        raise DirectoryError(Failure.UNCONFIRMED, UNREADABLE)
+    hospitals = []
+    for record in records:
+        try:
+            hospitals.append(Hospital.model_validate(record))
+        except ValidationError:
+            continue
+    skipped = len(records) - len(hospitals)
+    if skipped:
+        logger.warning("skipped_unreadable_hospitals", extra={"count": skipped})
+    return sorted(hospitals, key=lambda hospital: hospital.id, reverse=True)
