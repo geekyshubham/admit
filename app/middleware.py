@@ -1,6 +1,7 @@
 import logging
 import re
 import time
+from ipaddress import IPv6Address, IPv6Network, ip_address
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -133,12 +134,23 @@ class RateLimitMiddleware:
         await self.app(scope, receive, send_with_limits)
 
     def _client(self, scope: Scope) -> str:
+        peer = scope["client"][0] if scope.get("client") else "unknown"
         if self.client_ip_header:
-            forwarded = Headers(scope=scope).get(self.client_ip_header)
-            if forwarded:
-                return forwarded.strip()[:64]
-        client = scope.get("client")
-        return client[0] if client else "unknown"
+            forwarded = Headers(scope=scope).get(self.client_ip_header, "")
+            return _network_of(forwarded) or _network_of(peer) or peer
+        return _network_of(peer) or peer
+
+
+def _network_of(value: str) -> str | None:
+    try:
+        address = ip_address(value.strip())
+    except ValueError:
+        return None
+    if isinstance(address, IPv6Address):
+        if address.ipv4_mapped:
+            return str(address.ipv4_mapped)
+        return str(IPv6Network((int(address), 64), strict=False))
+    return str(address)
 
 
 def _policy_for(scope: Scope) -> str | None:

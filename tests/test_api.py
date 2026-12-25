@@ -85,6 +85,28 @@ def test_client_header_is_only_trusted_when_configured(
     assert second_status(trusting) == 200
 
 
+@pytest.mark.parametrize(
+    ("first", "second", "expected"),
+    [
+        ("2001:db8:1:2::1", "2001:db8:1:2:ffff::9", 429),
+        ("2001:db8:1:2::1", "2001:db8:1:3::1", 200),
+        ("1.1.1.1", "::ffff:1.1.1.1", 429),
+        ("not-an-address", "also-not-one", 429),
+    ],
+)
+def test_addresses_one_client_controls_share_a_limit(
+    make_client: Callable[..., TestClient], first: str, second: str, expected: int
+) -> None:
+    client = make_client(rate_limit_validate_per_minute=1, client_ip_header="cf-connecting-ip")
+    for address in (first, second):
+        response = client.post(
+            "/hospitals/bulk/validate",
+            files=upload(make_csv(1)),
+            headers={"cf-connecting-ip": address},
+        )
+    assert response.status_code == expected
+
+
 def test_bucket_refills_over_time_and_forgets_idle_clients() -> None:
     now = [0.0]
     limiter = TokenBucketLimiter({"read": 60}, max_clients=2, clock=lambda: now[0])
