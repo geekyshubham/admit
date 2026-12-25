@@ -101,6 +101,16 @@ class Hospital(BaseModel):
     created_at: datetime | None = None
 
 
+class HospitalPage(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    items: list[Hospital]
+    page: int
+    page_size: int
+    total: int = Field(description="Hospitals matching the filters, across every page.")
+    pages: int
+
+
 class ErrorDetail(BaseModel):
     code: str
     message: str

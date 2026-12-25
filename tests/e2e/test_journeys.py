@@ -44,6 +44,7 @@ def page(
     context = browser.new_context(
         base_url=f"http://127.0.0.1:{port}", viewport={"width": width, "height": height}
     )
+    context.set_default_timeout(8000)
     page = context.new_page()
     problems: list[str] = []
     page.on("pageerror", lambda error: problems.append(str(error)))
@@ -105,3 +106,30 @@ def test_unreadable_file_explains_itself(page: Page, tmp_path: Path) -> None:
     workbook.write_bytes(b"PK\x03\x04binary")
     page.set_input_files("#file", workbook)
     expect(page.get_by_role("alert")).to_contain_text("Excel workbook")
+
+
+def test_directory_pages_can_be_browsed(page: Page, directory: FakeDirectory) -> None:
+    for number in range(1, 46):
+        directory.hospitals[number] = {
+            "id": number,
+            "name": f"Hospital {number}",
+            "address": f"{number} Main St",
+            "phone": None,
+            "creation_batch_id": None,
+            "active": number % 9 != 0,
+        }
+    page.get_by_role("link", name="Directory", exact=True).click()
+    expect(page.get_by_text("Showing 1 to 20 of 45 hospitals")).to_be_visible()
+    page.get_by_role("button", name="Next").click()
+    page.get_by_role("button", name="Next").click()
+    expect(page.get_by_text("Showing 41 to 45 of 45 hospitals")).to_be_visible()
+    page.reload()
+    expect(page.get_by_text("Showing 41 to 45 of 45 hospitals")).to_be_visible()
+    page.get_by_role("radio", name="Inactive").check()
+    expect(page.get_by_text("Showing 1 to 5 of 5 hospitals")).to_be_visible()
+    page.get_by_role("link", name="Directory", exact=True).click()
+    expect(page.get_by_text("Showing 1 to 20 of 45 hospitals")).to_be_visible()
+    page.get_by_label("Rows per page").select_option("50")
+    expect(page.get_by_role("row")).to_have_count(46)
+    page.get_by_label("Search hospitals").fill("hospital 45")
+    expect(page.get_by_role("row")).to_have_count(2)

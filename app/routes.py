@@ -10,7 +10,14 @@ from app.batches import Batch
 from app.config import Settings
 from app.directory import DirectoryClient, DirectoryError
 from app.errors import ApiError
-from app.schemas import BatchResult, DirectoryStatus, ErrorResponse, Hospital, ValidationReport
+from app.listing import HospitalFilter, find_hospitals
+from app.schemas import (
+    BatchResult,
+    DirectoryStatus,
+    ErrorResponse,
+    HospitalPage,
+    ValidationReport,
+)
 from app.service import BulkImportService
 
 KEEPALIVE_SECONDS = 15
@@ -141,15 +148,25 @@ directory_routes = APIRouter(tags=["Directory"])
 
 @directory_routes.get(
     "/hospitals",
-    response_model=list[Hospital],
-    responses=_errors(429, 502),
-    summary="List every hospital in the directory",
+    response_model=HospitalPage,
+    responses=_errors(422, 429, 502),
+    summary="List hospitals in the directory, newest first",
 )
-async def list_hospitals(directory: Directory) -> Any:
+async def list_hospitals(
+    directory: Directory,
+    page: Annotated[int, Query(ge=1, le=1_000_000)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    q: Annotated[
+        str, Query(max_length=200, description="Text in the name, address, phone or ID.")
+    ] = "",
+    active: bool | None = None,
+    batch_id: UUID | None = None,
+) -> Any:
     try:
-        return await directory.list_all()
+        hospitals = await directory.list_all()
     except DirectoryError as exc:
         raise ApiError(502, "directory_unavailable", exc.message) from exc
+    return find_hospitals(hospitals, HospitalFilter(q, active, batch_id), page, page_size)
 
 
 health = APIRouter(prefix="/health", tags=["Health"])

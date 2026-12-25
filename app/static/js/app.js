@@ -11,11 +11,13 @@ const STATUS_TEXT = {
   unknown: "Checking directory",
 };
 
+let visit = 0;
+
 function readRoute() {
   const [path, search] = location.hash.replace(/^#/, "").split("?");
   const batch = path.match(/^\/batches\/([\w-]+)$/);
   if (batch) return { page: "batch", id: batch[1] };
-  if (path === "/directory") return { page: "directory", batch: new URLSearchParams(search).get("batch") };
+  if (path === "/directory") return { page: "directory", params: new URLSearchParams(search) };
   return { page: "import" };
 }
 
@@ -24,6 +26,7 @@ function useRoute() {
   useEffect(() => {
     const update = () => {
       document.body.dataset.navigated = "true";
+      visit += 1;
       setRoute(readRoute());
       window.scrollTo(0, 0);
     };
@@ -79,7 +82,7 @@ function App() {
     <main id="main" class="wrap" tabindex="-1">
       ${route.page === "import" && html`<${ImportPage} />`}
       ${route.page === "batch" && html`<${BatchPage} key=${route.id} id=${route.id} />`}
-      ${route.page === "directory" && html`<${DirectoryPage} batch=${route.batch} />`}
+      ${route.page === "directory" && html`<${DirectoryPage} key=${visit} params=${route.params} />`}
     </main>
   `;
 }

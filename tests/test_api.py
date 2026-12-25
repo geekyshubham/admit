@@ -133,9 +133,50 @@ def test_store_expires_settled_batches_and_keeps_running_ones() -> None:
 
 def test_directory_listing_and_outage(client: TestClient, directory: FakeDirectory) -> None:
     client.post("/hospitals/bulk", files=upload(make_csv(2)))
-    assert len(client.get("/hospitals").json()) == 2
+    assert client.get("/hospitals").json()["total"] == 2
     directory.fail_next("GET", *[httpx.ConnectError] * 3)
     assert client.get("/hospitals").status_code == 502
+
+
+def test_directory_is_paginated_newest_first(client: TestClient) -> None:
+    for _ in range(2):
+        client.post("/hospitals/bulk", files=upload(make_csv(20)))
+    client.post("/hospitals/bulk", files=upload(make_csv(5)))
+
+    def ids(**params: object) -> list[int]:
+        return [item["id"] for item in client.get("/hospitals", params=params).json()["items"]]
+
+    first = client.get("/hospitals").json()
+    assert (first["page"], first["page_size"], first["total"], first["pages"]) == (1, 20, 45, 3)
+    assert ids() + ids(page=2) + ids(page=3) == list(range(45, 0, -1))
+    assert ids(page=4) == []
+    assert len(ids(page_size=100)) == 45
+
+
+def test_directory_filters_apply_before_pagination(
+    client: TestClient, directory: FakeDirectory
+) -> None:
+    batch = client.post("/hospitals/bulk", files=upload(make_csv(12))).json()["batch_id"]
+    directory.rejected_names = {"Hospital 1"}
+    client.post("/hospitals/bulk", files=upload(make_csv(3)))
+
+    def total(**params: object) -> int:
+        return int(client.get("/hospitals", params=params).json()["total"])
+
+    assert total() == 14
+    assert total(active=True) == 12
+    assert total(active=False) == 2
+    assert total(batch_id=batch) == 12
+    assert total(q="hospital 1", batch_id=batch) == 4
+    assert total(q="  12 MAIN st ") == 1
+    assert total(q="nothing like this") == 0
+
+
+@pytest.mark.parametrize(
+    "params", [{"page": 0}, {"page_size": 0}, {"page_size": 101}, {"batch_id": "x"}]
+)
+def test_directory_rejects_invalid_paging(client: TestClient, params: dict[str, object]) -> None:
+    assert client.get("/hospitals", params=params).status_code == 422
 
 
 def test_directory_health_wakes_the_directory(client: TestClient) -> None:

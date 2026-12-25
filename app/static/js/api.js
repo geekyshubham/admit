@@ -42,7 +42,13 @@ export const resumeBatch = (id) =>
   request(`/hospitals/bulk/${encodeURIComponent(id)}/resume?wait=false`, { method: "POST" });
 export const discardBatch = (id) =>
   request(`/hospitals/bulk/${encodeURIComponent(id)}`, { method: "DELETE" });
-export const listHospitals = () => request("/hospitals");
+export function listHospitals({ page, size, query, filter, batch }, signal) {
+  const params = new URLSearchParams({ page, page_size: size });
+  if (query.trim()) params.set("q", query.trim());
+  if (filter !== "all") params.set("active", filter === "active");
+  if (batch) params.set("batch_id", batch);
+  return request(`/hospitals?${params}`, { signal });
+}
 export const directoryStatus = () => request("/health/directory");
 
 const SETTLED = new Set(["completed", "failed", "discarded"]);

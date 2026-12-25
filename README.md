@@ -34,7 +34,7 @@ Open <http://localhost:8000>. Interactive API docs are at `/docs`, and sample fi
 | `WS` | `/hospitals/bulk/{batch_id}/ws` | Progress and results (live) |
 | `POST` | `/hospitals/bulk/{batch_id}/resume` | Retry only what is missing from a failed batch |
 | `DELETE` | `/hospitals/bulk/{batch_id}` | Discard a failed batch and remove its hospitals |
-| `GET` | `/hospitals` | List the directory |
+| `GET` | `/hospitals` | List the directory, newest first. Takes `page`, `page_size` (up to 100), `q`, `active` and `batch_id` |
 | `GET` | `/health`, `/health/directory` | Service health and directory status |
 
 ```bash
@@ -78,6 +78,7 @@ flowchart LR
 
 | Module | Responsibility |
 |---|---|
+| `listing.py` | Filters, sorts and paginates the directory |
 | `csv_parser.py` | Turns bytes into rows, errors and warnings. No I/O |
 | `service.py` | Submit, resume, discard, capacity and idempotency |
 | `processor.py` | Create, verify and activate one batch |
@@ -96,6 +97,8 @@ flowchart LR
 **The directory is woken first.** It sleeps when idle, and waking took 22 s when measured. One health check absorbs that wait, so 20 creates don't time out together.
 
 **The work outlives the request.** Imports run as background tasks. Closing the tab or losing the connection doesn't stop them.
+
+**Pagination happens here, not upstream.** The directory only offers "list everything", so this service filters, sorts and slices that list, and shares one copy between requests for 5 s. Browsers get one page at a time, but each refresh still downloads the full list from the directory.
 
 **Safe to resubmit.** Send an `Idempotency-Key` header and a repeated upload returns the original batch.
 
