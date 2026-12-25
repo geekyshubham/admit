@@ -4,6 +4,8 @@
 
 Admit imports hospitals from a CSV into the [Hospital Directory API](https://hospital-directory.onrender.com/docs). It checks the file, creates up to 20 hospitals in parallel, verifies them, then activates them together. It is a FastAPI service with a web interface and a documented API.
 
+**Live app: <https://admit-05te.onrender.com>** ([API reference](https://admit-05te.onrender.com/#/api)). It runs on a free plan that sleeps when idle, so the first visit can take up to a minute.
+
 ![The built-in explainer: drop a CSV, fix a row, import, and watch the batch go live](docs/tour.webp)
 
 **Measured against the live directory:** 20 hospitals created, verified and activated in 7.0 s. Each create takes about 5.3 s, so one at a time would take about 106 s.
