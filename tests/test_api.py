@@ -1,0 +1,135 @@
+import time
+from collections.abc import Callable
+from uuid import uuid4
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from app.batches import Batch, BatchStatus, BatchStore
+from app.rate_limit import TokenBucketLimiter
+from tests.conftest import make_csv, upload
+from tests.fake_directory import FakeDirectory
+
+
+def test_validate_reports_rows_and_problems(client: TestClient, directory: FakeDirectory) -> None:
+    good = client.post("/hospitals/bulk/validate", files=upload(make_csv(2))).json()
+    assert (good["valid"], good["total_rows"], good["max_rows"]) == (True, 2, 20)
+    bad = client.post("/hospitals/bulk/validate", files=upload(b"name,address\nA,\n")).json()
+    assert bad["valid"] is False
+    assert bad["errors"][0]["column"] == "address"
+    assert not directory.calls
+
+
+def test_missing_file_uses_the_error_envelope(client: TestClient) -> None:
+    response = client.post("/hospitals/bulk")
+    assert response.status_code == 422
+    assert response.json()["error"]["details"][0]["field"] == "body.file"
+
+
+def test_oversized_upload_is_refused(make_client: Callable[..., TestClient]) -> None:
+    client = make_client(max_upload_bytes=1024)
+    response = client.post("/hospitals/bulk/validate", files=upload(b"x" * 20_000))
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "file_too_large"
+
+
+def test_unknown_batches_are_404(client: TestClient) -> None:
+    path = f"/hospitals/bulk/{uuid4()}"
+    for response in (client.get(path), client.post(f"{path}/resume"), client.delete(path)):
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "batch_not_found"
+    with client.websocket_connect(f"{path}/ws") as socket, pytest.raises(WebSocketDisconnect) as e:
+        socket.receive_json()
+    assert e.value.code == 4404
+
+
+def test_rate_limit_returns_429_with_headers(make_client: Callable[..., TestClient]) -> None:
+    client = make_client(rate_limit_validate_per_minute=2)
+    responses = [
+        client.post("/hospitals/bulk/validate", files=upload(make_csv(1))) for _ in range(3)
+    ]
+    assert [r.status_code for r in responses] == [200, 200, 429]
+    assert responses[0].headers["ratelimit-remaining"] == "1"
+    assert 1 <= int(responses[2].headers["retry-after"]) <= 30
+    assert responses[2].json()["error"]["code"] == "rate_limited"
+    assert client.post("/hospitals/bulk", files=upload(make_csv(1))).status_code == 200
+    assert client.get("/health").status_code == 200
+
+
+def test_rate_limit_covers_websockets(make_client: Callable[..., TestClient]) -> None:
+    client = make_client(rate_limit_read_per_minute=1)
+    client.get(f"/hospitals/bulk/{uuid4()}")
+    with (
+        pytest.raises(WebSocketDisconnect),
+        client.websocket_connect(f"/hospitals/bulk/{uuid4()}/ws"),
+    ):
+        pass
+
+
+def test_client_header_is_only_trusted_when_configured(
+    make_client: Callable[..., TestClient],
+) -> None:
+    def second_status(client: TestClient) -> int:
+        for address in ("1.1.1.1", "2.2.2.2"):
+            response = client.post(
+                "/hospitals/bulk/validate",
+                files=upload(make_csv(1)),
+                headers={"cf-connecting-ip": address},
+            )
+        return response.status_code
+
+    assert second_status(make_client(rate_limit_validate_per_minute=1)) == 429
+    trusting = make_client(rate_limit_validate_per_minute=1, client_ip_header="cf-connecting-ip")
+    assert second_status(trusting) == 200
+
+
+def test_bucket_refills_over_time_and_forgets_idle_clients() -> None:
+    now = [0.0]
+    limiter = TokenBucketLimiter({"read": 60}, max_clients=2, clock=lambda: now[0])
+    assert all(limiter.check("read", "a").allowed for _ in range(60))
+    assert not limiter.check("read", "a").allowed
+    now[0] = 1.0
+    assert limiter.check("read", "a").allowed
+    assert not limiter.check("read", "a").allowed
+    limiter.check("read", "b")
+    limiter.check("read", "c")
+    assert limiter.check("read", "a").remaining == 59
+
+
+def test_store_expires_settled_batches_and_keeps_running_ones() -> None:
+    store = BatchStore(ttl_seconds=0, max_batches=1)
+    settled, running = Batch(rows=[], status=BatchStatus.COMPLETED), Batch(rows=[])
+    store.add(settled, ("key", "hash"))
+    store.add(running)
+    time.sleep(0.001)
+    assert store.get(settled.id) is None
+    assert store.find_submission("key") is None
+    assert store.get(running.id) is running
+
+
+def test_directory_listing_and_outage(client: TestClient, directory: FakeDirectory) -> None:
+    client.post("/hospitals/bulk", files=upload(make_csv(2)))
+    assert len(client.get("/hospitals").json()) == 2
+    directory.fail_next("GET", *[httpx.ConnectError] * 3)
+    assert client.get("/hospitals").status_code == 502
+
+
+def test_directory_health_wakes_the_directory(client: TestClient) -> None:
+    assert client.get("/health/directory").json() == {"status": "waking"}
+    deadline = time.monotonic() + 2
+    while client.get("/health/directory").json()["status"] != "up":
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
+
+def test_pages_carry_security_headers(client: TestClient) -> None:
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "default-src 'self'" in response.headers["content-security-policy"]
+    assert response.headers["x-content-type-options"] == "nosniff"
+    echoed = client.get("/health", headers={"X-Request-ID": "abc-123"})
+    assert echoed.headers["x-request-id"] == "abc-123"
+    replaced = client.get("/health", headers={"X-Request-ID": "bad id\t{}"})
+    assert replaced.headers["x-request-id"] != "bad id\t{}"

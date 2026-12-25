@@ -1,0 +1,14 @@
+services:
+  admit:
+    build: .
+    ports:
+      - "${HOST_PORT:-8000}:8000"
+    environment:
+      DIRECTORY_BASE_URL: ${DIRECTORY_BASE_URL:-https://hospital-directory.onrender.com}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    stop_grace_period: 35s
+    restart: unless-stopped

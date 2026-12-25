@@ -1,0 +1,107 @@
+import os
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+import uvicorn
+from playwright.sync_api import Browser, Page, expect, sync_playwright
+
+from app.config import Settings
+from app.main import create_app
+from tests.fake_directory import FakeDirectory
+
+pytestmark = pytest.mark.e2e
+SAMPLES = Path(__file__).parents[2] / "samples"
+
+
+@pytest.fixture(scope="module")
+def browser() -> Iterator[Browser]:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("E2E_BROWSER_CHANNEL"))
+        yield browser
+        browser.close()
+
+
+@pytest.fixture
+def directory() -> FakeDirectory:
+    return FakeDirectory(latency=0.2)
+
+
+@pytest.fixture(params=[(1280, 800), (390, 844)], ids=["desktop", "mobile"])
+def page(
+    request: pytest.FixtureRequest, browser: Browser, directory: FakeDirectory
+) -> Iterator[Page]:
+    config = uvicorn.Config(create_app(Settings(), directory), port=0, log_level="error")
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.01)
+    port = server.servers[0].sockets[0].getsockname()[1]
+    width, height = request.param
+    context = browser.new_context(
+        base_url=f"http://127.0.0.1:{port}", viewport={"width": width, "height": height}
+    )
+    page = context.new_page()
+    problems: list[str] = []
+    page.on("pageerror", lambda error: problems.append(str(error)))
+    page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
+    page.goto("/")
+    yield page
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert problems == []
+    context.close()
+    server.should_exit = True
+    thread.join(timeout=5)
+
+
+def test_sample_import_goes_live(page: Page, directory: FakeDirectory) -> None:
+    page.get_by_role("button", name="Use sample data").click()
+    page.get_by_role("button", name="Import 12 hospitals").click()
+    expect(page.get_by_role("heading", name="12 hospitals are live")).to_be_visible()
+    page.get_by_role("link", name="View in the directory").click()
+    expect(page.get_by_role("row")).to_have_count(13)
+    assert all(hospital["active"] for hospital in directory.hospitals.values())
+
+
+def test_problems_can_be_fixed_in_place(page: Page) -> None:
+    page.set_input_files("#file", SAMPLES / "hospitals-with-errors.csv")
+    expect(page.get_by_text("3 rows need fixing")).to_be_visible()
+    page.get_by_role("button", name="Go to the first problem").click()
+    page.keyboard.type("Riverside Hospital")
+    page.get_by_label("Address for row 3").fill("7 Abbey Ln, Fairview")
+    page.get_by_label("Phone for row 3").fill("555-0103")
+    page.get_by_label("Phone for row 4").fill("")
+    page.get_by_role("button", name="Remove row 5").click()
+    page.get_by_role("button", name="Import 4 hospitals").click()
+    expect(page.get_by_role("heading", name="4 hospitals are live")).to_be_visible()
+
+
+def test_failed_import_can_be_resumed(page: Page, directory: FakeDirectory) -> None:
+    directory.rejected_names = {"Harbour View Clinic"}
+    page.get_by_role("button", name="Use sample data").click()
+    page.get_by_role("button", name="Import 12 hospitals").click()
+    expect(page.get_by_role("heading", name="1 hospital not created")).to_be_visible()
+    directory.rejected_names = set()
+    page.get_by_role("button", name="Resume import").click()
+    expect(page.get_by_role("heading", name="12 hospitals are live")).to_be_visible()
+    assert len(directory.hospitals) == 12
+
+
+def test_failed_import_can_be_discarded(page: Page, directory: FakeDirectory) -> None:
+    directory.rejected_names = {"Harbour View Clinic"}
+    page.get_by_role("button", name="Use sample data").click()
+    page.get_by_role("button", name="Import 12 hospitals").click()
+    page.get_by_role("button", name="Discard batch").click()
+    page.get_by_role("dialog").get_by_role("button", name="Discard batch").click()
+    expect(page.get_by_role("heading", name="Batch discarded")).to_be_visible()
+    assert directory.hospitals == {}
+
+
+def test_unreadable_file_explains_itself(page: Page, tmp_path: Path) -> None:
+    workbook = tmp_path / "hospitals.csv"
+    workbook.write_bytes(b"PK\x03\x04binary")
+    page.set_input_files("#file", workbook)
+    expect(page.get_by_role("alert")).to_contain_text("Excel workbook")

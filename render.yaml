@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: admit
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DIRECTORY_BASE_URL
+        value: https://hospital-directory.onrender.com
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
